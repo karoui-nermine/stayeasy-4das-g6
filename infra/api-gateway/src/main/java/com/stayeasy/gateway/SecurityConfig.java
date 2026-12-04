@@ -1,4 +1,4 @@
-package com.stayeasy.gateway;
+/*package com.stayeasy.gateway;
 import org.springframework.context.annotation.*;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.http.HttpMethod;
@@ -39,3 +39,4 @@ public class SecurityConfig {
     return new ReactiveJwtAuthenticationConverterAdapter(c);
   }
 }
+*/
