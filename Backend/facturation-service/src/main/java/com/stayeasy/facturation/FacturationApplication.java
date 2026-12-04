@@ -4,6 +4,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.cloud.openfeign.EnableFeignClients;
 
+// Point d'entrée du microservice Facturation avec support OpenFeign
 @SpringBootApplication
 @EnableFeignClients
 public class FacturationApplication {
