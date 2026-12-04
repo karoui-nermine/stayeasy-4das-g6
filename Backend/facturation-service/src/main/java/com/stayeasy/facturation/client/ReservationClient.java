@@ -1,0 +1,13 @@
+package com.stayeasy.facturation.client;
+
+import com.stayeasy.facturation.dto.ReservationDto;
+import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+
+@FeignClient(name = "reservation-service")
+public interface ReservationClient {
+
+    @GetMapping("/api/reservations/{id}")
+    ReservationDto getReservation(@PathVariable("id") Long id);
+}
