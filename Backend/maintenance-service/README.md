@@ -165,7 +165,7 @@ Sur le PC de démonstration, ces réglages sont enregistrés dans des configurat
 ```powershell
 docker compose up --build
 ```
-Attention aux conflits de ports avec les outils installés sur le PC : arrêter **MySQL dans XAMPP** (3306) et le **service Windows RabbitMQ** (5672/15672) avant de lancer Docker. En Docker, la Gateway exige un jeton Keycloak avec le rôle `EQUIPE_TECHNIQUE` ou `PROPRIETAIRE` : utiliser le dossier « Z » de la collection Postman.
+Attention aux conflits de ports avec les outils installés sur le PC : arrêter **MySQL dans XAMPP** (3306) et le **service Windows RabbitMQ** (5672/15672) avant de lancer Docker. En Docker, la Gateway exige un jeton Keycloak avec le rôle `EQUIPE_TECHNIQUE` ou `PROPRIETAIRE` : obtenir un jeton auprès de Keycloak (http://localhost:8180, compte de démonstration `tech`, client `stayeasy-frontend`) puis, dans Postman, **Authorization → Bearer Token**.
 
 ## 6. Endpoints (toujours via la Gateway : `http://localhost:8080`)
 
@@ -247,12 +247,12 @@ Réponse **201 Created** :
 **Démonstration**
 | Étape | Action (Postman) | Résultat attendu |
 |---|---|---|
-| 1 | `POST /api/rooms` (dossier 0) | 201, chambre créée (id 1) |
+| 1 | `POST /api/rooms` (body au §9) | 201, chambre créée (id 1) |
 | 2 | `POST /api/maintenances` avec `"roomId": 1` | **201**, statut PENDING ; log `[Feign] Chambre 1 trouvee chez Accommodation` |
 | 3 | `GET /api/rooms/1` | statut `EN_MAINTENANCE` |
 | 4 | `POST /api/maintenances` avec `"roomId": 99999` | **404** « La chambre 99999 n'existe pas : demande de maintenance refusée » ; aucune ligne ajoutée en base |
 | 5 | Arrêter Accommodation dans IntelliJ (carré rouge), refaire l'étape 2 | **503** « Le service Accommodation est indisponible… » |
-| 6 | Relancer Accommodation (`-Services accommodation`), attendre ~1 minute (le temps qu'Eureka le revoie) | la création refonctionne (201) |
+| 6 | Relancer Accommodation dans IntelliJ (▶ sur `2 - Accommodation (local)`), attendre ~1 minute (le temps qu'Eureka le revoie) | la création refonctionne (201) |
 
 ## 8. Scénario 2 — RabbitMQ (asynchrone)
 
@@ -295,28 +295,31 @@ L'événement `maintenance.created` est publié lui aussi, mais aucune queue n'e
 | 2 | Affecter un technicien → `IN_PROGRESS` → `PATCH /complete` | console de Maintenance : `[RabbitMQ] Evenement publie -> ... routingKey=maintenance.completed` |
 | 3 | `GET /api/notifications?userId=user-01` | notification « Intervention terminée », créée par Notification à partir du message |
 | 4 | **Effet asynchrone :** arrêter Notification dans IntelliJ (carré rouge), puis créer → affecter → démarrer → terminer une autre demande | 200 quand même ; dans http://localhost:15672 → **Queues** → `notification.queue` : 1 message *Ready* (bouton **Get messages** pour voir le JSON) |
-| 5 | Relancer Notification (`-Services notification`) | le message est consommé (*Ready* repasse à 0) et la notification est créée |
+| 5 | Relancer Notification dans IntelliJ (▶ sur `3 - Notification (local)`) | le message est consommé (*Ready* repasse à 0) et la notification est créée |
 | 6 *(optionnel)* | Voir aussi `maintenance.created`, sans toucher à Notification : RabbitMQ → **Queues** → *Add a new queue* `demo.maintenance` → ouvrir la queue → **Bindings** : *From exchange* `stayeasy.events`, *Routing key* `maintenance.*` → **Bind**. Créer une demande, puis **Get messages** | le message `maintenance.created` apparaît : c'est le routage par routing key du *topic exchange*. Supprimer ensuite la queue (**Delete queue**) |
 
 Dans l'interface RabbitMQ : onglet **Exchanges** → `stayeasy.events` → **Bindings** pour voir les routing keys reliées à `notification.queue`.
 
 ## 9. Tests avec Postman
 
-Importer `postman/StayEasy-Maintenance.postman_collection.json` (Postman → **Import** → choisir le fichier).
+Toutes les requêtes passent par la Gateway : `http://localhost:8080`. Pour les `POST`, `PUT` et `PATCH` : **Body → raw → JSON**.
 
-| Dossier | Contenu |
-|---|---|
-| 0 - Préparation | crée une chambre dans Accommodation et mémorise `roomId` |
-| 1 - CRUD | créer, lister, consulter, modifier, filtrer par statut/type |
-| 2 - Suivi | affecter, IN_PROGRESS, terminer, vérifier le statut de la chambre |
-| 3 - Scénario 1 | chambre existante (201), inexistante (404), Accommodation arrêté (503, à faire à la main) |
-| 4 - Scénario 2 | notifications reçues + état de `notification.queue` |
-| 5 - Erreurs | 400, 404, 409 |
-| 6 - Suppression | annuler, supprimer (204), vérifier (404) |
-| 7 - Vérifications | `/actuator/health` (MySQL + RabbitMQ UP), Eureka |
-| Z - Docker | jeton Keycloak (inutile en local) |
+Préparation, une chambre dans Accommodation : `POST /api/rooms`
+```json
+{ "number": "101", "type": "DOUBLE", "capacity": 2, "price": 80, "status": "DISPONIBLE", "accommodationId": 1 }
+```
 
-Les variables (`gateway`, `roomId`, `maintenanceId`…) sont dans l'onglet **Variables** de la collection. Les ids sont remplis automatiquement par les tests. On peut tout lancer d'un coup : clic droit sur la collection → **Run collection**.
+| Ordre | Requête | Résultat attendu |
+|---|---|---|
+| 1 | `POST /api/maintenances` (body du §6, avec l'`id` de la chambre) | 201, `PENDING` |
+| 2 | `GET /api/maintenances`, puis `GET /api/maintenances/{id}` | 200 |
+| 3 | `PUT /api/maintenances/{id}` | 200, demande modifiée |
+| 4 | `GET /api/maintenances/status/PENDING`, `/type/PLOMBERIE`, `?status=PENDING&type=PLOMBERIE` | 200, listes filtrées |
+| 5 | `PATCH /{id}/assign` `{"technicianId":"tech-01"}` → `PATCH /{id}/status` `{"status":"IN_PROGRESS"}` → `PATCH /{id}/complete` | 200, puis `COMPLETED` |
+| 6 | Scénario 1 : `POST /api/maintenances` avec `"roomId": 99999`, puis avec Accommodation arrêté (§7) | 404, puis 503 |
+| 7 | Scénario 2 : `GET /api/notifications?userId=user-01` | notification « Intervention terminée » |
+| 8 | Erreurs : body sans `type`, `"type": "PISCINE"`, `IN_PROGRESS` sans technicien | 400, 400, 409 |
+| 9 | `PATCH /{id}/status` `{"status":"CANCELLED"}` sur une autre demande, puis `DELETE /{id}` | 200, puis 204 |
 
 ## 10. Vérifications
 
