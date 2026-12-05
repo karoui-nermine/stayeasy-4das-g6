@@ -13,7 +13,8 @@ import org.springframework.security.web.server.SecurityWebFilterChain;
 import reactor.core.publisher.Mono;
 import java.util.*;
 import java.util.stream.Collectors;
-@Configuration @EnableWebFluxSecurity
+/** Securite normale (Docker) : jeton Keycloak obligatoire. Desactivee seulement avec le profil "local". */
+@Configuration @EnableWebFluxSecurity @Profile("!local")
 public class SecurityConfig {
   @Bean SecurityWebFilterChain chain(ServerHttpSecurity http){
     return http.csrf(ServerHttpSecurity.CsrfSpec::disable)

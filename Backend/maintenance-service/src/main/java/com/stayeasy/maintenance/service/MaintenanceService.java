@@ -3,115 +3,257 @@ package com.stayeasy.maintenance.service;
 import com.stayeasy.maintenance.client.AccommodationClient;
 import com.stayeasy.maintenance.dto.MaintenanceRequest;
 import com.stayeasy.maintenance.dto.MaintenanceResponse;
+import com.stayeasy.maintenance.dto.MaintenanceUpdateRequest;
+import com.stayeasy.maintenance.dto.RoomDto;
 import com.stayeasy.maintenance.dto.RoomStatusRequest;
 import com.stayeasy.maintenance.entity.Maintenance;
-import com.stayeasy.maintenance.exception.BadRequestException;
+import com.stayeasy.maintenance.enums.MaintenanceStatus;
+import com.stayeasy.maintenance.enums.MaintenanceType;
 import com.stayeasy.maintenance.exception.ConflictException;
 import com.stayeasy.maintenance.exception.ResourceNotFoundException;
+import com.stayeasy.maintenance.exception.ServiceUnavailableException;
 import com.stayeasy.maintenance.mapper.MaintenanceMapper;
+import com.stayeasy.maintenance.messaging.MaintenanceEventPublisher;
 import com.stayeasy.maintenance.repository.MaintenanceRepository;
-import org.springframework.data.domain.Example;
-import org.springframework.data.domain.ExampleMatcher;
+import feign.FeignException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
 
+/**
+ * Logique métier des demandes de maintenance.
+ *
+ * Communication avec les autres microservices :
+ *  - SCÉNARIO 1 (synchrone, OpenFeign) : à la création, on demande à Accommodation si la chambre
+ *    existe. Si elle n'existe pas -> demande refusée (404). Si Accommodation ne répond pas -> 503.
+ *  - SCÉNARIO 2 (asynchrone, RabbitMQ) : à la création et à la fin d'une intervention, on publie
+ *    un événement sur l'exchange "stayeasy.events". Notification est abonné à "maintenance.completed" :
+ *    il le consomme et prévient l'utilisateur. Chaque consommateur choisit les routing keys qui l'intéressent.
+ */
 @Service
 public class MaintenanceService {
 
-    private static final Set<String> NEW_STATUSES = Set.of("IN_PROGRESS", "COMPLETED", "CANCELLED");
+    private static final Logger log = LoggerFactory.getLogger(MaintenanceService.class);
+
+    /** Statuts de chambre définis par le microservice Accommodation. */
+    private static final String ROOM_IN_MAINTENANCE = "EN_MAINTENANCE";
+    private static final String ROOM_AVAILABLE = "DISPONIBLE";
 
     private final MaintenanceRepository repository;
     private final MaintenanceMapper mapper;
     private final AccommodationClient accommodationClient;
-    private final EventPublisher events;
+    private final MaintenanceEventPublisher eventPublisher;
 
     public MaintenanceService(MaintenanceRepository repository, MaintenanceMapper mapper,
-                              AccommodationClient accommodationClient, EventPublisher events) {
+                              AccommodationClient accommodationClient, MaintenanceEventPublisher eventPublisher) {
         this.repository = repository;
         this.mapper = mapper;
         this.accommodationClient = accommodationClient;
-        this.events = events;
+        this.eventPublisher = eventPublisher;
     }
 
-    public List<MaintenanceResponse> findAll(Long roomId, String status, String priority) {
-        Maintenance probe = new Maintenance();
-        probe.setRoomId(roomId);
-        probe.setStatus(status);
-        probe.setPriority(priority);
-        ExampleMatcher matcher = ExampleMatcher.matching().withIgnorePaths(
-                "id", "title", "description", "reportDate", "assignedTechnicianId", "reporterId", "roomSyncPending");
-        return repository.findAll(Example.of(probe, matcher)).stream().map(mapper::toResponse).toList();
+    // =====================================================================
+    //  LECTURE
+    // =====================================================================
+
+    /** Toutes les demandes, avec filtres optionnels par statut et/ou type. */
+    public List<MaintenanceResponse> findAll(MaintenanceStatus status, MaintenanceType type) {
+        List<Maintenance> list;
+        if (status != null && type != null) {
+            list = repository.findByStatusAndType(status, type);
+        } else if (status != null) {
+            list = repository.findByStatus(status);
+        } else if (type != null) {
+            list = repository.findByType(type);
+        } else {
+            list = repository.findAll();
+        }
+        return toResponses(list);
     }
 
     public MaintenanceResponse findById(Long id) {
         return mapper.toResponse(getEntity(id));
     }
 
+    public List<MaintenanceResponse> findByStatus(MaintenanceStatus status) {
+        return toResponses(repository.findByStatus(status));
+    }
+
+    public List<MaintenanceResponse> findByType(MaintenanceType type) {
+        return toResponses(repository.findByType(type));
+    }
+
+    // =====================================================================
+    //  CRÉATION  (scénario 1 + scénario 2)
+    // =====================================================================
+
     public MaintenanceResponse create(MaintenanceRequest request) {
-        Maintenance entity = mapper.toEntity(request);
-        entity.setId(null);
-        entity.setStatus("OPEN");
-        entity.setReportDate(LocalDateTime.now());
-        Maintenance saved = repository.save(entity);
-        syncRoom(saved, "EN_MAINTENANCE");
+        // 1) SCÉNARIO 1 - OpenFeign : la chambre existe-t-elle ? (sinon exception -> 404 ou 503)
+        verifyRoomExists(request.getRoomId());
+
+        // 2) Enregistrement dans MySQL (statut PENDING, date de signalement automatique)
+        Maintenance saved = repository.save(mapper.toEntity(request));
+        log.info("Demande #{} enregistree (chambre {}, type {}, statut {})",
+                saved.getId(), saved.getRoomId(), saved.getType(), saved.getStatus());
+
+        // 3) La chambre passe "EN_MAINTENANCE" chez Accommodation (non bloquant)
+        saved = syncRoomStatus(saved, ROOM_IN_MAINTENANCE);
+
+        // 4) SCÉNARIO 2 - RabbitMQ : on publie "maintenance.created", sans attendre de réponse
+        eventPublisher.publishCreated(saved);
+
         return mapper.toResponse(saved);
     }
 
-    public MaintenanceResponse assign(Long id, String technicianId) {
+    // =====================================================================
+    //  MODIFICATION / SUPPRESSION
+    // =====================================================================
+
+    public MaintenanceResponse update(Long id, MaintenanceUpdateRequest request) {
         Maintenance m = getEntity(id);
-        m.setAssignedTechnicianId(technicianId);
+        ensureNotClosed(m);
+        mapper.updateEntity(m, request);
+        log.info("Demande #{} modifiee", id);
         return mapper.toResponse(repository.save(m));
     }
 
-    public MaintenanceResponse changeStatus(Long id, String status) {
+    public void delete(Long id) {
         Maintenance m = getEntity(id);
-        if (status == null || !NEW_STATUSES.contains(status)) {
-            throw new BadRequestException("Statut invalide");
+        repository.delete(m);
+        log.info("Demande #{} supprimee", id);
+        // Si l'intervention était encore active, la chambre redevient disponible
+        if (!m.getStatus().isClosed()) {
+            tryUpdateRoomStatus(m.getRoomId(), ROOM_AVAILABLE);
         }
-        if ("COMPLETED".equals(m.getStatus()) || "CANCELLED".equals(m.getStatus())) {
-            throw new ConflictException("Intervention clôturée");
-        }
-        m.setStatus(status);
-        repository.save(m);
-        if (!"IN_PROGRESS".equals(status)) {
-            syncRoom(m, "DISPONIBLE");
-        }
-        if ("COMPLETED".equals(status) && m.getReporterId() != null) {
-            publishCompleted(m);
-        }
-        return mapper.toResponse(m);
     }
 
-    /** Met a jour le statut de la chambre ; en cas d'echec, la synchro est marquee "en attente". */
-    private void syncRoom(Maintenance m, String roomStatus) {
+    // =====================================================================
+    //  SUIVI : affectation, statut, fin d'intervention
+    // =====================================================================
+
+    public MaintenanceResponse assignTechnician(Long id, String technicianId) {
+        Maintenance m = getEntity(id);
+        ensureNotClosed(m);
+        m.setAssignedTechnicianId(technicianId);
+        log.info("Technicien {} affecte a la demande #{}", technicianId, id);
+        return mapper.toResponse(repository.save(m));
+    }
+
+    public MaintenanceResponse changeStatus(Long id, MaintenanceStatus newStatus) {
+        // COMPLETED = cas particulier (date de fin + événement RabbitMQ) : on réutilise complete()
+        if (newStatus == MaintenanceStatus.COMPLETED) {
+            return complete(id);
+        }
+        Maintenance m = getEntity(id);
+        checkTransition(m, newStatus);
+        if (newStatus == MaintenanceStatus.IN_PROGRESS && m.getAssignedTechnicianId() == null) {
+            throw new ConflictException("Affectez d'abord un technicien avant de démarrer l'intervention #" + id);
+        }
+        m.setStatus(newStatus);
+        Maintenance saved = repository.save(m);
+        log.info("Demande #{} : statut -> {}", id, newStatus);
+
+        if (newStatus == MaintenanceStatus.CANCELLED) {
+            saved = syncRoomStatus(saved, ROOM_AVAILABLE);
+        }
+        return mapper.toResponse(saved);
+    }
+
+    public MaintenanceResponse complete(Long id) {
+        Maintenance m = getEntity(id);
+        checkTransition(m, MaintenanceStatus.COMPLETED);
+        m.setStatus(MaintenanceStatus.COMPLETED);
+        m.setCompletedAt(LocalDateTime.now());
+        Maintenance saved = repository.save(m);
+        log.info("Demande #{} terminee", id);
+
+        // La chambre redevient disponible (non bloquant)
+        saved = syncRoomStatus(saved, ROOM_AVAILABLE);
+
+        // SCÉNARIO 2 - RabbitMQ : on publie "maintenance.completed"
+        eventPublisher.publishCompleted(saved);
+
+        return mapper.toResponse(saved);
+    }
+
+    // =====================================================================
+    //  SCÉNARIO 1 - OpenFeign vers Accommodation
+    // =====================================================================
+
+    /**
+     * Appel SYNCHRONE : on attend la réponse d'Accommodation avant de continuer.
+     *  - 200 -> la chambre existe, on continue
+     *  - 404 -> la chambre n'existe pas -> on REFUSE la demande (ResourceNotFoundException -> 404)
+     *  - service arrêté / absent d'Eureka / trop lent -> ServiceUnavailableException -> 503
+     */
+    private RoomDto verifyRoomExists(Long roomId) {
         try {
-            accommodationClient.setStatus(m.getRoomId(), new RoomStatusRequest(roomStatus));
-            m.setRoomSyncPending(false);
-        } catch (Exception e) {
-            m.setRoomSyncPending(true);
+            RoomDto room = accommodationClient.getRoom(roomId);
+            log.info("[Feign] Chambre {} trouvee chez Accommodation (numero {}, statut {})",
+                    roomId, room.getNumber(), room.getStatus());
+            return room;
+        } catch (FeignException.NotFound e) {
+            log.warn("[Feign] Chambre {} introuvable chez Accommodation : demande refusee", roomId);
+            throw new ResourceNotFoundException("La chambre " + roomId + " n'existe pas : demande de maintenance refusée");
+        } catch (FeignException e) {
+            log.error("[Feign] Accommodation injoignable ({}) : {}", e.status(), e.getMessage());
+            throw new ServiceUnavailableException(
+                    "Le service Accommodation est indisponible : impossible de vérifier la chambre " + roomId
+                            + ". Réessayez plus tard.");
         }
-        repository.save(m);
     }
 
-    private void publishCompleted(Maintenance m) {
-        Map<String, Object> ev = new HashMap<>();
-        ev.put("eventId", UUID.randomUUID().toString());
-        ev.put("type", "maintenance.completed");
-        ev.put("occurredAt", LocalDateTime.now().toString());
-        ev.put("maintenanceId", m.getId());
-        ev.put("roomId", m.getRoomId());
-        ev.put("userId", m.getReporterId());
-        events.publish("maintenance.completed", ev);
+    /**
+     * Met à jour le statut de la chambre chez Accommodation. NON bloquant :
+     * si l'appel échoue, la demande reste valide et on note roomSyncPending = true.
+     */
+    private Maintenance syncRoomStatus(Maintenance m, String roomStatus) {
+        boolean pending = !tryUpdateRoomStatus(m.getRoomId(), roomStatus);
+        if (pending != Boolean.TRUE.equals(m.getRoomSyncPending())) {
+            m.setRoomSyncPending(pending);
+            return repository.save(m);
+        }
+        return m;
     }
+
+    private boolean tryUpdateRoomStatus(Long roomId, String roomStatus) {
+        try {
+            accommodationClient.updateRoomStatus(roomId, new RoomStatusRequest(roomStatus));
+            log.info("[Feign] Chambre {} -> statut {}", roomId, roomStatus);
+            return true;
+        } catch (FeignException e) {
+            log.warn("[Feign] Impossible de passer la chambre {} en {} : {}", roomId, roomStatus, e.getMessage());
+            return false;
+        }
+    }
+
+    // =====================================================================
+    //  OUTILS
+    // =====================================================================
 
     private Maintenance getEntity(Long id) {
         return repository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Maintenance introuvable : " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Demande de maintenance introuvable : " + id));
+    }
+
+    private void checkTransition(Maintenance m, MaintenanceStatus target) {
+        if (!m.getStatus().canMoveTo(target)) {
+            throw new ConflictException("Passage impossible de " + m.getStatus() + " à " + target
+                    + " pour la demande #" + m.getId());
+        }
+    }
+
+    private void ensureNotClosed(Maintenance m) {
+        if (m.getStatus().isClosed()) {
+            throw new ConflictException("La demande #" + m.getId() + " est clôturée (" + m.getStatus()
+                    + ") : elle ne peut plus être modifiée");
+        }
+    }
+
+    private List<MaintenanceResponse> toResponses(List<Maintenance> list) {
+        return list.stream().map(mapper::toResponse).toList();
     }
 }
