@@ -1,0 +1,5 @@
+# Profil LOCAL (sans Docker) - active avec : --spring.profiles.active=local
+# La securite Keycloak est remplacee par LocalSecurityConfig (tout est autorise).
+eureka:
+  instance:
+    ip-address: 127.0.0.1
