@@ -44,7 +44,8 @@ public class ReservationController {
     }
 
     @PutMapping("/{id}")
-    public ReservationResponse update(@PathVariable Long id, @RequestBody ReservationUpdateRequest request) {
+    public ReservationResponse update(@PathVariable Long id,
+                                      @Valid @RequestBody ReservationUpdateRequest request) {
         return service.update(id, request);
     }
 
@@ -56,5 +57,11 @@ public class ReservationController {
     @PatchMapping("/{id}/cancel")
     public ReservationResponse cancel(@PathVariable Long id) {
         return service.cancel(id);
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable Long id) {
+        service.delete(id);
     }
 }

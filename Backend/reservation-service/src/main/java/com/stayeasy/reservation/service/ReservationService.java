@@ -16,6 +16,8 @@ import com.stayeasy.reservation.repository.ReservationRepository;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -36,6 +38,8 @@ public class ReservationService {
         this.events = events;
     }
 
+    // ---------- READ ----------
+
     public List<ReservationResponse> findAll() {
         return repository.findAll().stream().map(mapper::toResponse).toList();
     }
@@ -48,18 +52,13 @@ public class ReservationService {
         return repository.findByGuestId(userId).stream().map(mapper::toResponse).toList();
     }
 
+    // ---------- CREATE ----------
+
     public ReservationResponse create(ReservationRequest request) {
         if (!request.getCheckOut().isAfter(request.getCheckIn())) {
             throw new BadRequestException("Données invalides : la date de départ doit suivre la date d'arrivée");
         }
-        RoomDto room;
-        try {
-            room = accommodationClient.getRoom(request.getRoomId());
-        } catch (FeignException.NotFound e) {
-            throw new ResourceNotFoundException("Chambre introuvable");
-        } catch (Exception e) {
-            throw new ServiceUnavailableException("Service Accommodation indisponible");
-        }
+        RoomDto room = fetchRoom(request.getRoomId());
         if (!"DISPONIBLE".equals(room.getStatus())
                 || repository.overlaps(request.getRoomId(), request.getCheckIn(), request.getCheckOut())) {
             throw new ConflictException("Chambre indisponible");
@@ -75,18 +74,43 @@ public class ReservationService {
         return mapper.toResponse(saved);
     }
 
+    // ---------- UPDATE ----------
+
     public ReservationResponse update(Long id, ReservationUpdateRequest request) {
         Reservation r = getEntity(id);
         if (!"PENDING".equals(r.getStatus())) {
             throw new ConflictException("Réservation non modifiable");
         }
-        if (request.getCheckIn() != null) r.setCheckIn(request.getCheckIn());
-        if (request.getCheckOut() != null) r.setCheckOut(request.getCheckOut());
+
+        LocalDate newCheckIn = request.getCheckIn() != null ? request.getCheckIn() : r.getCheckIn();
+        LocalDate newCheckOut = request.getCheckOut() != null ? request.getCheckOut() : r.getCheckOut();
+
+        if (!newCheckOut.isAfter(newCheckIn)) {
+            throw new BadRequestException("Données invalides : la date de départ doit suivre la date d'arrivée");
+        }
+        if (repository.overlapsExcluding(r.getRoomId(), newCheckIn, newCheckOut, id)) {
+            throw new ConflictException("Chambre indisponible sur ces dates");
+        }
+
+        // Le prix par nuit reste celui du moment de la réservation
+        long oldNights = ChronoUnit.DAYS.between(r.getCheckIn(), r.getCheckOut());
+        if (r.getTotalAmount() != null && oldNights > 0) {
+            BigDecimal perNight = r.getTotalAmount()
+                    .divide(BigDecimal.valueOf(oldNights), 2, RoundingMode.HALF_UP);
+            long newNights = ChronoUnit.DAYS.between(newCheckIn, newCheckOut);
+            r.setTotalAmount(perNight.multiply(BigDecimal.valueOf(newNights)));
+        }
+
+        r.setCheckIn(newCheckIn);
+        r.setCheckOut(newCheckOut);
         return mapper.toResponse(repository.save(r));
     }
 
     public ReservationResponse confirm(Long id) {
         Reservation r = getEntity(id);
+        if (!"PENDING".equals(r.getStatus())) {
+            throw new ConflictException("Seule une réservation en attente peut être confirmée");
+        }
         r.setStatus("CONFIRMED");
         repository.save(r);
         events.publish("reservation.confirmed", mapper.toEvent(r));
@@ -104,6 +128,18 @@ public class ReservationService {
         events.publish("reservation.cancelled", mapper.toEvent(r));
         return mapper.toResponse(r);
     }
+
+    // ---------- DELETE ----------
+
+    public void delete(Long id) {
+        Reservation r = getEntity(id);
+        if ("CONFIRMED".equals(r.getStatus())) {
+            throw new ConflictException("Annulez la réservation avant de la supprimer");
+        }
+        repository.delete(r);
+    }
+
+    // ---------- Appelés par les listeners RabbitMQ ----------
 
     /** Appele par le listener RabbitMQ quand la facture est payee. */
     public void onPaymentSucceeded(Long reservationId, String invoiceId) {
@@ -123,6 +159,18 @@ public class ReservationService {
             repository.save(r);
             events.publish("reservation.cancelled", mapper.toEvent(r));
         });
+    }
+
+    // ---------- Helpers ----------
+
+    private RoomDto fetchRoom(Long roomId) {
+        try {
+            return accommodationClient.getRoom(roomId);
+        } catch (FeignException.NotFound e) {
+            throw new ResourceNotFoundException("Chambre introuvable");
+        } catch (Exception e) {
+            throw new ServiceUnavailableException("Service Accommodation indisponible");
+        }
     }
 
     private Reservation getEntity(Long id) {
