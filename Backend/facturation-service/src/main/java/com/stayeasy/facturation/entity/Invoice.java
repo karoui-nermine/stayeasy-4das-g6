@@ -62,6 +62,7 @@ public class Invoice {
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt = LocalDateTime.now();
 
+    // Relation 1:N avec cascade et suppression des lignes orphelines
     @OneToMany(mappedBy = "invoice", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     @OrderBy("id ASC")
     private List<InvoiceLine> lines = new ArrayList<>();
