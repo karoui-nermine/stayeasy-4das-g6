@@ -1,4 +1,5 @@
 package com.stayeasy.gateway;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.*;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.http.HttpMethod;
@@ -15,7 +16,15 @@ import java.util.*;
 import java.util.stream.Collectors;
 @Configuration @EnableWebFluxSecurity
 public class SecurityConfig {
+  @Value("${gateway.security.enabled:true}")
+  private boolean securityEnabled;
+
   @Bean SecurityWebFilterChain chain(ServerHttpSecurity http){
+    if (!securityEnabled) {
+      return http.csrf(ServerHttpSecurity.CsrfSpec::disable)
+        .authorizeExchange(a -> a.anyExchange().permitAll())
+        .build();
+    }
     return http.csrf(ServerHttpSecurity.CsrfSpec::disable)
       .authorizeExchange(a -> a
         .pathMatchers(HttpMethod.OPTIONS).permitAll()

@@ -38,13 +38,16 @@ spring:
           predicates:
             - Path=/api/invoices/**
         - id: notification
-          uri: lb://notification
+          uri: lb://notification-service
           predicates:
             - Path=/api/notifications/**
         - id: user
           uri: lb://user
           predicates:
             - Path=/api/users/**
+gateway:
+  security:
+    enabled: ${GATEWAY_SECURITY_ENABLED:false}
 eureka:
   client:
     service-url:

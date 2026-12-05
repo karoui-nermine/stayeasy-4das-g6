@@ -1,0 +1,84 @@
+# notification-service (MS6 — StayEasy)
+
+Microservice **Notification** de la plateforme StayEasy : reçoit les événements métier (RabbitMQ), récupère les coordonnées et préférences du destinataire auprès du service **User (MS7)** via OpenFeign, conserve l'historique des notifications en base MySQL (`PENDING` → `SENT` / `FAILED`) et expose une API REST derrière l'API Gateway et Eureka.
+
+## Configuration & Base de données
+
+| Élément | Valeur |
+|---|---|
+| Service Eureka (`spring.application.name`) | `notification-service` |
+| Port | `8086` |
+| Base de données | MySQL local (XAMPP) — `notification_db` (`localhost:3306`, `root`, mot de passe vide) |
+| Eureka Server | `http://localhost:8761/eureka` |
+| API Gateway | `http://localhost:8080` (`/api/notifications/**` → `lb://notification-service`) |
+| RabbitMQ local | `localhost:5672` (interface web : `http://localhost:15672`, `guest` / `guest`) |
+| Swagger UI | `http://localhost:8086/swagger-ui.html` |
+
+## Lancement en local (sans Docker)
+
+### 1. Démarrer MySQL (XAMPP) et vérifier RabbitMQ
+- Ouvrez **XAMPP Control Panel** et cliquez sur **Start** pour **MySQL** (port `3306`). La base `notification_db` est créée automatiquement au démarrage (`createDatabaseIfNotExist=true`).
+- Vérifiez que le service Windows **RabbitMQ** est démarré (`http://localhost:15672`, identifiants `guest` / `guest`).
+
+### 2. Démarrer Eureka Server (`8761`) puis API Gateway (`8080`)
+Dans IntelliJ (avec JDK 17) ou en ligne de commande :
+1. Lancez `EurekaApplication` (`infra/eureka-server`, port `8761`).
+2. Lancez `GatewayApplication` (`infra/api-gateway`, port `8080`).
+
+### 3. Démarrer `notification-service` (`8086`)
+Lancez `NotificationApplication` (`Backend/notification-service`, port `8086`).
+- Vérifiez dans le dashboard Eureka (`http://localhost:8761`) que **`NOTIFICATION-SERVICE`** apparaît **`UP`**.
+- *(Si `user-service` MS7 n'est pas lancé, `notification-service` utilise automatiquement son mock temporaire intégré.)*
+
+## Endpoints REST (via Gateway `http://localhost:8080`)
+
+| Méthode | Chemin | Description |
+|---|---|---|
+| `GET` | `/api/notifications` | Lister les notifications (`?userId=` ou `?recipientId=` optionnel) |
+| `GET` | `/api/notifications/{id}` | Consulter une notification |
+| `GET` | `/api/notifications/recipient/{userId}` | Récupérer le destinataire depuis MS7 via OpenFeign |
+| `POST` | `/api/notifications/send` | Scénario OpenFeign : lire email/préférences MS7, persister (`PENDING`) et envoyer (`SENT`) |
+| `PATCH` | `/api/notifications/{id}/read` | Marquer comme lue |
+| `POST` | `/api/notifications/{id}/retry` | Relancer une notification en échec |
+
+## Événements RabbitMQ consommés
+
+- **Exchange** : `stayeasy.events` (`topic`)
+- **Queue** : `notification.queue`
+- **Routing keys** : `reservation.confirmed`, `reservation.cancelled`, `invoice.paid`, `payment.completed`, `maintenance.completed`, `colocation.joined`, `user.registered`
+- **Déduplication** : contrainte unique `(event_id, recipient_id, channel)`
+
+## Tester les 2 scénarios (via la Gateway)
+
+### Scénario 1 — OpenFeign synchrone (`Notification` → `User` MS7)
+```powershell
+curl.exe -X POST http://localhost:8080/api/notifications/send `
+  -H "Content-Type: application/json" `
+  -d "{\"userId\":\"1\",\"type\":\"RESERVATION\",\"title\":\"Confirmation\",\"message\":\"Votre séjour est confirmé.\"}"
+```
+Vérifier la liste via la Gateway :
+```powershell
+curl.exe http://localhost:8080/api/notifications
+```
+
+### Scénario 2 — RabbitMQ asynchrone (`stayeasy.events` → `notification.queue`)
+Dans l'interface RabbitMQ (`http://localhost:15672`), onglet **Exchanges** → `stayeasy.events` → **Publish message** :
+- **Routing key** : `reservation.confirmed`
+- **Payload** :
+```json
+{
+  "eventId": "evt-demo-001",
+  "userId": "1",
+  "reservationId": 101
+}
+```
+Vérifier ensuite que la notification est enregistrée en statut `SENT` :
+```powershell
+curl.exe http://localhost:8080/api/notifications
+```
+*(Republier le même message avec `eventId: "evt-demo-001"` est ignoré grâce à la déduplication.)*
+
+## Tests automatisés
+```powershell
+mvn test
+```

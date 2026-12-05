@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Configuration;
 public class RabbitConfig {
 
     public static final String EXCHANGE = "stayeasy.events";
+    public static final String QUEUE = "notification.queue";
 
     @Bean
     public TopicExchange exchange() {
@@ -23,7 +24,7 @@ public class RabbitConfig {
 
     @Bean
     public Queue queue() {
-        return new Queue("notification.queue", true);
+        return new Queue(QUEUE, true);
     }
 
     @Bean
@@ -43,16 +44,21 @@ public class RabbitConfig {
 
     @Bean
     public Binding binding3() {
-        return BindingBuilder.bind(queue()).to(exchange()).with("maintenance.completed");
+        return BindingBuilder.bind(queue()).to(exchange()).with("payment.completed");
     }
 
     @Bean
     public Binding binding4() {
-        return BindingBuilder.bind(queue()).to(exchange()).with("colocation.joined");
+        return BindingBuilder.bind(queue()).to(exchange()).with("maintenance.completed");
     }
 
     @Bean
     public Binding binding5() {
+        return BindingBuilder.bind(queue()).to(exchange()).with("colocation.joined");
+    }
+
+    @Bean
+    public Binding binding6() {
         return BindingBuilder.bind(queue()).to(exchange()).with("user.registered");
     }
 }
