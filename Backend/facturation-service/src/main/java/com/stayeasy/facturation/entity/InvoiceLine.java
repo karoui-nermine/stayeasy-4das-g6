@@ -21,6 +21,7 @@ public class InvoiceLine {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // Clé étrangère vers invoice avec suppression en cascade
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "invoice_id", nullable = false)
     @OnDelete(action = OnDeleteAction.CASCADE)
