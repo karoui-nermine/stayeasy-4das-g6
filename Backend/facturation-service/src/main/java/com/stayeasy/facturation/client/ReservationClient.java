@@ -5,6 +5,7 @@ import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 
+// Client OpenFeign résolu via Eureka vers reservation-service
 @FeignClient(name = "reservation-service")
 public interface ReservationClient {
 
