@@ -6,6 +6,7 @@ import org.springframework.amqp.support.converter.MessageConverter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+// Configuration de l'exchange topic et des bindings RabbitMQ
 @Configuration
 public class RabbitConfig {
 
