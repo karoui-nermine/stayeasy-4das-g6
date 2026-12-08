@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Map;
 
+// Consommateur asynchrone des événements de réservation
 @Component
 public class ReservationListener {
 
