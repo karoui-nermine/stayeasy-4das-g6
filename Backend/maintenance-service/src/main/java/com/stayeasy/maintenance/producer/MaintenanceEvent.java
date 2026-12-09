@@ -1,4 +1,4 @@
-package com.stayeasy.maintenance.messaging;
+package com.stayeasy.maintenance.producer;
 
 import com.stayeasy.maintenance.entity.Maintenance;
 import lombok.Data;

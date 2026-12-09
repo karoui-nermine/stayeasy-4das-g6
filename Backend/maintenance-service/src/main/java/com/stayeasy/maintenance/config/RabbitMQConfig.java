@@ -10,12 +10,12 @@ import org.springframework.context.annotation.Configuration;
  * Configuration RabbitMQ côté PRODUCTEUR (SCÉNARIO 2 - asynchrone).
  *
  * Maintenance publie sur l'exchange commun "stayeasy.events" avec une routing key.
- * Maintenance ne crée PAS de queue : c'est chaque consommateur (ex. Notification) qui crée
- * sa propre queue (Notification : "notification.queue") et la relie à l'exchange avec les routing keys
- * qui l'intéressent (Notification : "maintenance.completed").
+ * Maintenance ne crée PAS de queue : comme dans l'atelier (la queue jobQueue est déclarée côté
+ * Candidat, le consommateur), c'est le consommateur Notification qui crée sa queue durable
+ * "notification.queue" et la relie à l'exchange avec la routing key "maintenance.completed".
  */
 @Configuration
-public class RabbitConfig {
+public class RabbitMQConfig {
 
     /** Exchange commun à tous les microservices StayEasy (type "topic"). */
     public static final String EXCHANGE = "stayeasy.events";

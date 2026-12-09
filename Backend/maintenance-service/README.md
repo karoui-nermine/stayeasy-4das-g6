@@ -35,22 +35,25 @@ Le microservice **Maintenance** gère les problèmes techniques des chambres : f
 
 ```
 com.stayeasy.maintenance
-├── MaintenanceApplication.java   point d'entrée (@SpringBootApplication, @EnableFeignClients)
+├── MaintenanceApplication.java   point d'entrée (@SpringBootApplication, @EnableDiscoveryClient,
+│                                 @EnableFeignClients)
 ├── controller/   MaintenanceController     endpoints REST : reçoit la requête, appelle le Service
 ├── service/      MaintenanceService        logique métier : règles, appels Feign, publication RabbitMQ
 ├── repository/   MaintenanceRepository     accès MySQL (JpaRepository + findByStatus, findByType…)
 ├── entity/       Maintenance               la table "maintenance"
 ├── enums/        MaintenanceStatus, MaintenanceType, MaintenancePriority
 ├── dto/          MaintenanceRequest, MaintenanceUpdateRequest, MaintenanceResponse,
-│                 StatusRequest, AssignmentRequest, RoomDto, RoomStatusRequest
+│                 MaintenanceDetailsResponse, StatusRequest, AssignmentRequest,
+│                 RoomDto, RoomStatusRequest
 ├── mapper/       MaintenanceMapper         conversion Entity <-> DTO
 ├── exception/    GlobalExceptionHandler + ResourceNotFound(404), BadRequest(400),
-│                 Conflict(409), ServiceUnavailable(503), ErrorResponse
+│                 Conflict(409), BadGateway(502), ServiceUnavailable(503), ErrorResponse
 ├── client/       AccommodationClient       interface OpenFeign (scénario 1)
-├── config/       RabbitConfig              exchange + convertisseur JSON (scénario 2)
+├── config/       RabbitMQConfig            exchange + convertisseur JSON (scénario 2)
 │                 OpenApiConfig             Swagger
-└── messaging/    MaintenanceEvent          contenu du message RabbitMQ
-                  MaintenanceEventPublisher producteur RabbitMQ
+├── producer/     MaintenanceProducer       producteur RabbitMQ (scénario 2)
+│                 MaintenanceEvent          contenu du message RabbitMQ
+└── health/       MaintenanceHealthIndicator  indicateur de santé personnalisé (Actuator)
 ```
 
 **Trajet d'une requête :** `Controller → Service → Repository → MySQL`. Le Controller ne contient aucune règle ; le Service décide ; le Repository enregistre.
@@ -120,8 +123,10 @@ PENDING ──(technicien affecté)──► IN_PROGRESS ──► COMPLETED
 | Consommateur | Notification : queue **notification.queue**, abonnée à **maintenance.completed** |
 | Service appelé par Feign | **accommodation** (`GET /api/rooms/{id}`, `PUT /api/rooms/{id}/status`) |
 | Délais Feign | connexion 2 s, lecture 5 s |
-| Swagger | http://localhost:8083/swagger-ui/index.html |
-| Santé | http://localhost:8083/actuator/health |
+| Logs Feign | `logger-level=basic` : chaque appel est affiché (`---> GET http://accommodation/api/rooms/1`) |
+| Swagger | http://localhost:8083/swagger-ui.html |
+| Actuator | http://localhost:8083/actuator/health, `/info`, `/metrics`, `/loggers` |
+| Santé dans Eureka | `eureka.client.healthcheck.enabled=true` : si MySQL tombe, MAINTENANCE passe DOWN dans Eureka |
 
 **Un seul fichier de configuration : `application.properties`.** La syntaxe `${DB_URL:valeur}` signifie : « prends la variable d'environnement `DB_URL` si elle existe, sinon `valeur` ». Les valeurs par défaut sont celles de Docker (MySQL `root/root`) ; `docker-compose.yml` fournit `DB_URL`, `EUREKA_URL` et `RABBIT_HOST`.
 
@@ -154,6 +159,8 @@ Valeur de `SPRING_APPLICATION_JSON` pour Accommodation (remplacer `accommodation
 
 Sur le PC de démonstration, ces réglages sont enregistrés dans des configurations IntelliJ **hors du dépôt git** : `1 - Eureka`, `2 - Accommodation (local)`, `3 - Notification (local)`, `4 - Maintenance (local)`, `5 - Gateway (local)`, et **`StayEasy - tout lancer (local)`** qui lance les 5 d'un coup. Choisir celle-ci dans la liste en haut d'IntelliJ → ▶, attendre environ 1 minute, puis vérifier http://localhost:8761. Arrêter un service : carré rouge dans l'onglet *Run*.
 
+Pour une **2e instance** de Maintenance (atelier Eureka, montée en charge) : la configuration `4b - Maintenance instance 2 (local)` est une copie de `4 - Maintenance (local)` avec, dans *VM options*, `-Dserver.port=8093` (comme `-Dserver.port=8091` dans l'atelier). Voir §11.
+
 > ▶ directement à côté de `main` dans `MaintenanceApplication.java` lance Maintenance **sans** ces réglages → erreur `Access denied for user 'root'` avec XAMPP. Utiliser `4 - Maintenance (local)`.
 
 > Erreur `Communications link failure ... Connection refused` au démarrage = MySQL n'est pas démarré : XAMPP → **Start** sur MySQL. Si MySQL refuse de démarrer, vérifier dans le Gestionnaire des tâches qu'aucun ancien `mysqld.exe` n'est resté bloqué.
@@ -176,6 +183,7 @@ Attention aux conflits de ports avec les outils installés sur le PC : arrêter 
 | 1 | POST | `/api/maintenances` | Créer une demande (Feign + événement `maintenance.created`) | `MaintenanceRequest` | 201, 400, 404, 503 |
 | 2 | GET | `/api/maintenances` | Lister (filtres optionnels `?status=` et `?type=`) | — | 200, 400 |
 | 3 | GET | `/api/maintenances/{id}` | Consulter par ID | — | 200, 404 |
+| 3b | GET | `/api/maintenances/{id}/details` | Consulter la demande **enrichie avec sa chambre** (appel Feign vers Accommodation) | — | 200, 404, 502, 503 |
 | 4 | PUT | `/api/maintenances/{id}` | Modifier (titre, description, type, priorité) | `MaintenanceUpdateRequest` | 200, 400, 404, 409 |
 | 5 | DELETE | `/api/maintenances/{id}` | Supprimer | — | 204, 404 |
 | 6 | PATCH | `/api/maintenances/{id}/status` | Changer le statut | `{"status": "IN_PROGRESS"}` | 200, 400, 404, 409 |
@@ -232,26 +240,41 @@ Réponse **201 Created** :
 | 400 Bad Request | champ obligatoire manquant, valeur d'enum inconnue (`"type": "PISCINE"`), JSON mal formé |
 | 404 Not Found | demande inexistante, ou **chambre inexistante chez Accommodation** (scénario 1) |
 | 409 Conflict | règle métier : démarrer sans technicien, terminer une demande `PENDING`, modifier une demande clôturée |
+| 502 Bad Gateway | Accommodation a répondu, mais son JSON est **illisible** pour `RoomDto` (scénario 1) |
 | 503 Service Unavailable | **Accommodation ne répond pas** (scénario 1) |
 
 ## 7. Scénario 1 — OpenFeign (synchrone)
 
 **Principe.** Avant d'enregistrer une demande, Maintenance demande à Accommodation : « la chambre `roomId` existe-t-elle ? » et **attend la réponse**.
 - `AccommodationClient` est une simple **interface** annotée `@FeignClient(name = "accommodation")` ; Spring génère le code HTTP.
-- `name = "accommodation"` est le **nom Eureka** : Feign demande l'adresse à Eureka, aucune URL n'est écrite en dur (log : `GET http://accommodation/api/rooms/1`).
+- `name = "accommodation"` est le **nom Eureka** : Feign demande l'adresse à Eureka, aucune URL n'est écrite en dur.
 - `@EnableFeignClients` dans `MaintenanceApplication` active Feign.
-- Dans `MaintenanceService.verifyRoomExists()` :
-  - 200 → on continue ;
-  - `FeignException.NotFound` (404) → `ResourceNotFoundException` → la demande est **refusée** (404) et **rien n'est enregistré** ;
-  - toute autre `FeignException` (service arrêté, absent d'Eureka, trop lent) → `ServiceUnavailableException` → **503**.
+- `RoomDto` reprend les clés du JSON renvoyé par Accommodation : Feign convertit la réponse en objet Java.
+- **Trajet d'un appel** (comme dans l'atelier 3) : `accommodationClient.getRoom(1)` → Feign construit `GET http://accommodation/api/rooms/1` → Spring Cloud LoadBalancer remplace `accommodation` par l'adresse d'une instance lue dans Eureka → la réponse JSON devient un `RoomDto`.
+- Chaque appel est affiché dans la console de Maintenance (`logger-level=basic`) :
+  ```
+  [AccommodationClient#getRoom] ---> GET http://accommodation/api/rooms/1 HTTP/1.1
+  [AccommodationClient#getRoom] <--- HTTP/1.1 200 (15ms)
+  ```
+- **Gestion des erreurs distantes** dans `MaintenanceService.fetchRoom()` :
+
+  | Situation | Exception | Réponse de Maintenance |
+  |---|---|---|
+  | Chambre introuvable | `FeignException.NotFound` | **404**, la demande est **refusée** et **rien n'est enregistré** |
+  | Réponse JSON illisible pour `RoomDto` | `DecodeException` | **502** Bad Gateway |
+  | Service arrêté, absent d'Eureka, trop lent | `RetryableException` / autre `FeignException` | **503** Service Unavailable |
+
+  `DecodeException` hérite de `FeignException` : elle est attrapée avant.
+- `GET /api/maintenances/{id}/details` renvoie la demande **enrichie avec sa chambre** : la demande vient de `maintenance_db`, la chambre est demandée à Accommodation par Feign (comme la candidature enrichie de l'atelier 3).
 - Après l'enregistrement, Maintenance passe la chambre en `EN_MAINTENANCE`, puis en `DISPONIBLE` à la fin ou à l'annulation. Cette mise à jour est **non bloquante** : si elle échoue, la demande reste valide et `roomSyncPending = true`.
 
 **Démonstration**
 | Étape | Action (Postman) | Résultat attendu |
 |---|---|---|
 | 1 | `POST /api/rooms` (body au §9) | 201, chambre créée (id 1) |
-| 2 | `POST /api/maintenances` avec `"roomId": 1` | **201**, statut PENDING ; log `[Feign] Chambre 1 trouvee chez Accommodation` |
+| 2 | `POST /api/maintenances` avec `"roomId": 1` | **201**, statut PENDING ; console : `---> GET http://accommodation/api/rooms/1` puis `[Feign] Chambre 1 trouvee chez Accommodation` |
 | 3 | `GET /api/rooms/1` | statut `EN_MAINTENANCE` |
+| 3b | `GET /api/maintenances/{id}/details` | **200** : `{ "maintenance": {...}, "room": { "id": 1, "number": "101", "status": "EN_MAINTENANCE", ... } }` |
 | 4 | `POST /api/maintenances` avec `"roomId": 99999` | **404** « La chambre 99999 n'existe pas : demande de maintenance refusée » ; aucune ligne ajoutée en base |
 | 5 | Arrêter Accommodation dans IntelliJ (carré rouge), refaire l'étape 2 | **503** « Le service Accommodation est indisponible… » |
 | 6 | Relancer Accommodation dans IntelliJ (▶ sur `2 - Accommodation (local)`), attendre ~1 minute (le temps qu'Eureka le revoie) | la création refonctionne (201) |
@@ -261,7 +284,7 @@ Réponse **201 Created** :
 **Vocabulaire**
 | Terme | Dans StayEasy |
 |---|---|
-| **Producer** | `MaintenanceEventPublisher` (Maintenance) |
+| **Producer** | `MaintenanceProducer` (Maintenance), comme `JobProducer` dans l'atelier RabbitMQ |
 | **Exchange** | `stayeasy.events`, de type *topic*, commun à tous les services |
 | **Routing key** | `maintenance.created`, `maintenance.completed` |
 | **Queue** | `notification.queue` (créée par Notification, reliée à l'exchange avec la routing key `maintenance.completed`) |
@@ -271,7 +294,7 @@ Réponse **201 Created** :
 - **Feign (synchrone)** : on a **besoin de la réponse** pour décider (la chambre existe-t-elle ?). Si Accommodation est arrêté, la création échoue (503).
 - **RabbitMQ (asynchrone)** : on **informe** sans attendre. Si Notification est arrêté, l'intervention est quand même terminée ; le message **attend dans la queue** et sera traité au redémarrage.
 
-**Déroulement.** À la création (`create()`) et à la fin (`complete()`), le Service appelle `MaintenanceEventPublisher`, qui envoie un `MaintenanceEvent` en JSON :
+**Déroulement.** À la création (`create()`) et à la fin (`complete()`), le Service appelle `MaintenanceProducer`, qui envoie un `MaintenanceEvent` en JSON :
 ```json
 {
   "eventId": "71af0c3a-3553-4344-80d2-39c48777a056",
@@ -314,7 +337,7 @@ Préparation, une chambre dans Accommodation : `POST /api/rooms`
 | Ordre | Requête | Résultat attendu |
 |---|---|---|
 | 1 | `POST /api/maintenances` (body du §6, avec l'`id` de la chambre) | 201, `PENDING` |
-| 2 | `GET /api/maintenances`, puis `GET /api/maintenances/{id}` | 200 |
+| 2 | `GET /api/maintenances`, `GET /api/maintenances/{id}`, puis `GET /api/maintenances/{id}/details` | 200 ; `details` contient aussi la chambre (Feign) |
 | 3 | `PUT /api/maintenances/{id}` | 200, demande modifiée |
 | 4 | `GET /api/maintenances/status/PENDING`, `/type/PLOMBERIE`, `?status=PENDING&type=PLOMBERIE` | 200, listes filtrées |
 | 5 | `PATCH /{id}/assign` `{"technicianId":"tech-01"}` → `PATCH /{id}/status` `{"status":"IN_PROGRESS"}` → `PATCH /{id}/complete` | 200, puis `COMPLETED` |
@@ -334,22 +357,66 @@ Préparation, une chambre dans Accommodation : `POST /api/rooms`
 | Gateway | `GET http://localhost:9000/api/maintenances` | même résultat qu'en direct sur 8083 |
 | RabbitMQ | http://localhost:15672 → Queues / Exchanges | `notification.queue`, `stayeasy.events` |
 | SQL généré | console de Maintenance (`spring.jpa.show-sql=true`) | `insert into maintenance ...` |
+| Appels Feign | console de Maintenance | `---> GET http://accommodation/api/rooms/1 HTTP/1.1` |
+| Informations | http://localhost:8083/actuator/info | `{"app": {"name": "Maintenance", "version": "1.0.0", ...}}` |
+| Métriques | http://localhost:8083/actuator/metrics/http.server.requests | `COUNT` = nombre de requêtes traitées, `MAX` = la plus lente |
+| Swagger | http://localhost:8083/swagger-ui.html | les endpoints, avec leurs codes de réponse |
 
-## 11. Checklist de validation
+## 11. Correspondance avec les ateliers du cours
+
+Le microservice applique la démarche de chaque atelier. Ce qui est propre à un autre service (le serveur Eureka, la configuration de la Gateway, le consommateur Notification) appartient à son équipe : il est seulement utilisé ici.
+
+| Atelier | Ce que demande l'atelier | Dans Maintenance |
+|---|---|---|
+| **Eureka (partie 1)** | dépendance `eureka-client`, `@EnableDiscoveryClient`, `spring.application.name`, `defaultZone`, `register-with-eureka`, `fetch-registry`, `prefer-ip-address` | `pom.xml`, `MaintenanceApplication`, `application.properties` |
+| | lancer plusieurs instances (`-Dserver.port=...`) | configuration `4b - Maintenance instance 2 (local)` (port 8093) |
+| **Communication synchrone (OpenFeign)** | `@EnableFeignClients`, `@FeignClient(name = "<nom Eureka>")`, DTO qui reprend le JSON, aucune URL en dur | `AccommodationClient`, `RoomDto` |
+| | règles métier : la ressource distante doit exister (404), 409 pour les règles | `create()` refuse une chambre inexistante (404) ; workflow (409) |
+| | erreurs distantes : `NotFound` → 404, `DecodeException` → 502, `RetryableException`/`FeignException` → 503 | `MaintenanceService.fetchRoom()` + `GlobalExceptionHandler` |
+| | une ressource enrichie par appel Feign | `GET /api/maintenances/{id}/details` |
+| | voir les lignes `---> GET http://...` dans la console | `logger-level=basic` |
+| **API Gateway** | route dynamique `lb://<service>`, load balancing entre instances | route `/api/maintenances/**` → `lb://maintenance` ; 2 instances (démo ci-dessous) |
+| | documentation OpenAPI : `springdoc`, `@Tag`, `@Operation`, `@ApiResponse` | `MaintenanceController`, http://localhost:8083/swagger-ui.html |
+| | tests Postman passant par la Gateway | §9 (port 9000) |
+| **RabbitMQ** | `spring-boot-starter-amqp`, connexion `spring.rabbitmq.*`, producteur avec `RabbitTemplate.convertAndSend`, la queue est déclarée par le consommateur | `MaintenanceProducer`, `RabbitMQConfig` ; queue `notification.queue` déclarée par Notification |
+| | test : arrêter le consommateur, le message attend (*Ready*), puis il est consommé au redémarrage | §8, étapes 4 et 5 |
+| **Observabilité (Actuator)** | `health`, `info`, `metrics` exposés, `show-details=always`, `info.app.*` + `management.info.env.enabled=true` | `application.properties` |
+| | `eureka.client.healthcheck.enabled=true` : un service malade passe DOWN dans Eureka | `application.properties` (démo ci-dessous) |
+| | changer le niveau des logs sans redémarrer (`/actuator/loggers`) | exposé (démo ci-dessous) |
+| | écrire un `HealthIndicator` personnalisé | `MaintenanceHealthIndicator` (composant `maintenance` dans `/health`) |
+
+**Démo : 2 instances et load balancing (ateliers Eureka et API Gateway)**
+1. Avec tous les services lancés, lancer aussi `4b - Maintenance instance 2 (local)`.
+2. http://localhost:8761 → la ligne **MAINTENANCE** affiche **2 instances** (ports 8083 et 8093).
+3. Attendre ~30 s (le temps que la Gateway relise Eureka), puis envoyer plusieurs fois `GET http://localhost:9000/api/maintenances`.
+4. Les lignes `select ... from maintenance` apparaissent **à tour de rôle** dans les deux consoles : c'est le **Round Robin**, l'algorithme par défaut de Spring Cloud LoadBalancer.
+
+**Démo : Actuator**
+| Étape | Action | Résultat attendu |
+|---|---|---|
+| 1 | http://localhost:8083/actuator/health | `UP` ; composants `db`, `rabbit`, `discoveryComposite`, `diskSpace`, `ping` et **`maintenance`** (indicateur personnalisé : demandes en attente, en cours, chambres à synchroniser) |
+| 2 | Dans Eureka, cliquer sur l'instance MAINTENANCE | ouvre `/actuator/info` (nom, version, description, équipe) |
+| 3 | Appeler plusieurs fois l'API, puis http://localhost:8083/actuator/metrics/http.server.requests | `COUNT` et `MAX` ; variante `?tag=status:200` |
+| 4 | Postman : `POST http://localhost:8083/actuator/loggers/com.stayeasy.maintenance.service`, body `{"configuredLevel": "WARN"}` | 204 ; les logs `INFO` du Service disparaissent **sans redémarrer**. Remettre avec `{"configuredLevel": null}` |
+| 5 | XAMPP → **Stop** sur MySQL, puis rappeler `/actuator/health` | `db` → **DOWN** (code HTTP 503) ; après ~30 s, MAINTENANCE passe **DOWN** dans le dashboard Eureka et la Gateway ne l'appelle plus |
+| 6 | XAMPP → **Start** sur MySQL | `/actuator/health` repasse UP, puis MAINTENANCE repasse UP dans Eureka |
+
+## 12. Checklist de validation
 
 - [ ] XAMPP MySQL démarré, RabbitMQ démarré
 - [ ] `StayEasy - tout lancer (local)` lancé dans IntelliJ, 4 services visibles dans Eureka
-- [ ] `/actuator/health` → `db` et `rabbit` UP
+- [ ] `/actuator/health` → `db`, `rabbit` et `maintenance` UP ; `/actuator/info` rempli
 - [ ] Tous les appels Postman passent par **9000** (Gateway), pas par 8083
-- [ ] CRUD complet + filtres par statut et par type
+- [ ] CRUD complet + filtres par statut et par type, demande enrichie `/{id}/details`
 - [ ] Workflow : affecter → IN_PROGRESS → terminer (et refus 409 si on saute une étape)
-- [ ] Scénario 1 : 201 (chambre existante) / 404 (inexistante) / 503 (Accommodation arrêté)
+- [ ] Scénario 1 : 201 (chambre existante) / 404 (inexistante) / 503 (Accommodation arrêté) ; lignes `---> GET http://accommodation/...` dans la console
 - [ ] Scénario 2 : log « Evenement publie », notification « Intervention terminée », message en attente quand Notification est arrêté
-- [ ] Savoir expliquer : couches, `${VAR:défaut}`, `ddl-auto=update`, `@FeignClient(name=...)`, exchange/queue/routing key, synchrone vs asynchrone
+- [ ] Bonus : 2 instances dans Eureka et répartition Round Robin par la Gateway
+- [ ] Savoir expliquer : couches, `${VAR:défaut}`, `ddl-auto=update`, `@FeignClient(name=...)`, `lb://`, exchange/queue/routing key, synchrone vs asynchrone, `healthcheck.enabled`
 
-## 12. Modifications faites hors du microservice (à signaler à l'équipe)
+## 13. Modifications faites hors du microservice (à signaler à l'équipe)
 
-**Accommodation et Notification : aucune modification.** Le script de lancement leur passe seulement des réglages au démarrage (voir §5.1).
+**Accommodation et Notification : aucune modification.** Les configurations IntelliJ leur passent seulement des réglages au démarrage (voir §5.1).
 
 | Fichier | Modification | Pourquoi |
 |---|---|---|

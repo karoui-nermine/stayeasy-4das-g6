@@ -43,6 +43,12 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
     }
 
+    /** 502 : un autre microservice a répondu, mais sa réponse est illisible. */
+    @ExceptionHandler(BadGatewayException.class)
+    public ResponseEntity<ErrorResponse> badGateway(BadGatewayException e) {
+        return build(HttpStatus.BAD_GATEWAY, e.getMessage());
+    }
+
     /** 400 : un champ ne respecte pas @NotBlank, @NotNull, @Size... */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> validation(MethodArgumentNotValidException e) {

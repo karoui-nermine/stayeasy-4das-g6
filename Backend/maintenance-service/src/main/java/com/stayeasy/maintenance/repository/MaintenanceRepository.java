@@ -20,4 +20,10 @@ public interface MaintenanceRepository extends JpaRepository<Maintenance, Long> 
     List<Maintenance> findByType(MaintenanceType type);
 
     List<Maintenance> findByStatusAndType(MaintenanceStatus status, MaintenanceType type);
+
+    /** Pour l'indicateur de santé (Actuator) : SELECT COUNT(*) ... WHERE status = ? */
+    long countByStatus(MaintenanceStatus status);
+
+    /** Demandes dont le statut de chambre n'a pas pu être envoyé à Accommodation. */
+    long countByRoomSyncPendingTrue();
 }

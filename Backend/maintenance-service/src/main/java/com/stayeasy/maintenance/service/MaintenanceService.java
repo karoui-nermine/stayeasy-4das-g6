@@ -1,6 +1,7 @@
 package com.stayeasy.maintenance.service;
 
 import com.stayeasy.maintenance.client.AccommodationClient;
+import com.stayeasy.maintenance.dto.MaintenanceDetailsResponse;
 import com.stayeasy.maintenance.dto.MaintenanceRequest;
 import com.stayeasy.maintenance.dto.MaintenanceResponse;
 import com.stayeasy.maintenance.dto.MaintenanceUpdateRequest;
@@ -9,13 +10,15 @@ import com.stayeasy.maintenance.dto.RoomStatusRequest;
 import com.stayeasy.maintenance.entity.Maintenance;
 import com.stayeasy.maintenance.enums.MaintenanceStatus;
 import com.stayeasy.maintenance.enums.MaintenanceType;
+import com.stayeasy.maintenance.exception.BadGatewayException;
 import com.stayeasy.maintenance.exception.ConflictException;
 import com.stayeasy.maintenance.exception.ResourceNotFoundException;
 import com.stayeasy.maintenance.exception.ServiceUnavailableException;
 import com.stayeasy.maintenance.mapper.MaintenanceMapper;
-import com.stayeasy.maintenance.messaging.MaintenanceEventPublisher;
+import com.stayeasy.maintenance.producer.MaintenanceProducer;
 import com.stayeasy.maintenance.repository.MaintenanceRepository;
 import feign.FeignException;
+import feign.codec.DecodeException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -29,6 +32,7 @@ import java.util.List;
  * Communication avec les autres microservices :
  *  - SCÉNARIO 1 (synchrone, OpenFeign) : à la création, on demande à Accommodation si la chambre
  *    existe. Si elle n'existe pas -> demande refusée (404). Si Accommodation ne répond pas -> 503.
+ *    Si sa réponse est illisible -> 502. GET /{id}/details renvoie la demande enrichie avec sa chambre.
  *  - SCÉNARIO 2 (asynchrone, RabbitMQ) : à la création et à la fin d'une intervention, on publie
  *    un événement sur l'exchange "stayeasy.events". Notification est abonné à "maintenance.completed" :
  *    il le consomme et prévient l'utilisateur. Chaque consommateur choisit les routing keys qui l'intéressent.
@@ -45,14 +49,14 @@ public class MaintenanceService {
     private final MaintenanceRepository repository;
     private final MaintenanceMapper mapper;
     private final AccommodationClient accommodationClient;
-    private final MaintenanceEventPublisher eventPublisher;
+    private final MaintenanceProducer producer;
 
     public MaintenanceService(MaintenanceRepository repository, MaintenanceMapper mapper,
-                              AccommodationClient accommodationClient, MaintenanceEventPublisher eventPublisher) {
+                              AccommodationClient accommodationClient, MaintenanceProducer producer) {
         this.repository = repository;
         this.mapper = mapper;
         this.accommodationClient = accommodationClient;
-        this.eventPublisher = eventPublisher;
+        this.producer = producer;
     }
 
     // =====================================================================
@@ -78,6 +82,17 @@ public class MaintenanceService {
         return mapper.toResponse(getEntity(id));
     }
 
+    /**
+     * Demande ENRICHIE : la demande vient de notre base, la chambre est demandée à Accommodation
+     * par OpenFeign (même principe que la candidature enrichie de l'atelier 3).
+     */
+    public MaintenanceDetailsResponse findDetails(Long id) {
+        Maintenance m = getEntity(id);
+        RoomDto room = fetchRoom(m.getRoomId(),
+                "La chambre " + m.getRoomId() + " de la demande #" + id + " n'existe plus chez Accommodation");
+        return new MaintenanceDetailsResponse(mapper.toResponse(m), room);
+    }
+
     public List<MaintenanceResponse> findByStatus(MaintenanceStatus status) {
         return toResponses(repository.findByStatus(status));
     }
@@ -91,8 +106,9 @@ public class MaintenanceService {
     // =====================================================================
 
     public MaintenanceResponse create(MaintenanceRequest request) {
-        // 1) SCÉNARIO 1 - OpenFeign : la chambre existe-t-elle ? (sinon exception -> 404 ou 503)
-        verifyRoomExists(request.getRoomId());
+        // 1) SCÉNARIO 1 - OpenFeign : la chambre existe-t-elle ? (sinon exception -> 404, 502 ou 503)
+        fetchRoom(request.getRoomId(),
+                "La chambre " + request.getRoomId() + " n'existe pas : demande de maintenance refusée");
 
         // 2) Enregistrement dans MySQL (statut PENDING, date de signalement automatique)
         Maintenance saved = repository.save(mapper.toEntity(request));
@@ -103,7 +119,7 @@ public class MaintenanceService {
         saved = syncRoomStatus(saved, ROOM_IN_MAINTENANCE);
 
         // 4) SCÉNARIO 2 - RabbitMQ : on publie "maintenance.created", sans attendre de réponse
-        eventPublisher.publishCreated(saved);
+        producer.publishCreated(saved);
 
         return mapper.toResponse(saved);
     }
@@ -174,7 +190,7 @@ public class MaintenanceService {
         saved = syncRoomStatus(saved, ROOM_AVAILABLE);
 
         // SCÉNARIO 2 - RabbitMQ : on publie "maintenance.completed"
-        eventPublisher.publishCompleted(saved);
+        producer.publishCompleted(saved);
 
         return mapper.toResponse(saved);
     }
@@ -185,19 +201,27 @@ public class MaintenanceService {
 
     /**
      * Appel SYNCHRONE : on attend la réponse d'Accommodation avant de continuer.
+     * Gestion des erreurs distantes, comme dans l'atelier 3 :
      *  - 200 -> la chambre existe, on continue
-     *  - 404 -> la chambre n'existe pas -> on REFUSE la demande (ResourceNotFoundException -> 404)
-     *  - service arrêté / absent d'Eureka / trop lent -> ServiceUnavailableException -> 503
+     *  - 404 (FeignException.NotFound) -> la chambre n'existe pas -> ResourceNotFoundException -> 404
+     *  - JSON illisible pour RoomDto (DecodeException) -> BadGatewayException -> 502
+     *  - service arrêté / absent d'Eureka / trop lent (RetryableException, autre FeignException)
+     *    -> ServiceUnavailableException -> 503
+     * DecodeException hérite de FeignException : elle doit être attrapée AVANT FeignException.
      */
-    private RoomDto verifyRoomExists(Long roomId) {
+    private RoomDto fetchRoom(Long roomId, String notFoundMessage) {
         try {
             RoomDto room = accommodationClient.getRoom(roomId);
             log.info("[Feign] Chambre {} trouvee chez Accommodation (numero {}, statut {})",
                     roomId, room.getNumber(), room.getStatus());
             return room;
         } catch (FeignException.NotFound e) {
-            log.warn("[Feign] Chambre {} introuvable chez Accommodation : demande refusee", roomId);
-            throw new ResourceNotFoundException("La chambre " + roomId + " n'existe pas : demande de maintenance refusée");
+            log.warn("[Feign] Chambre {} introuvable chez Accommodation", roomId);
+            throw new ResourceNotFoundException(notFoundMessage);
+        } catch (DecodeException e) {
+            log.error("[Feign] Reponse d'Accommodation illisible pour la chambre {} : {}", roomId, e.getMessage());
+            throw new BadGatewayException(
+                    "Réponse illisible du service Accommodation pour la chambre " + roomId);
         } catch (FeignException e) {
             log.error("[Feign] Accommodation injoignable ({}) : {}", e.status(), e.getMessage());
             throw new ServiceUnavailableException(
