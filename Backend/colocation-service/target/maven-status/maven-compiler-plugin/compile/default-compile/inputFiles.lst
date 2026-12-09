@@ -21,6 +21,7 @@ C:\Users\User\Desktop\stayeasy-clean\Backend\colocation-service\src\main\java\co
 C:\Users\User\Desktop\stayeasy-clean\Backend\colocation-service\src\main\java\com\stayeasy\colocation\dto\GroupVoteRequest.java
 C:\Users\User\Desktop\stayeasy-clean\Backend\colocation-service\src\main\java\com\stayeasy\colocation\dto\SharedStayResponse.java
 C:\Users\User\Desktop\stayeasy-clean\Backend\colocation-service\src\main\java\com\stayeasy\colocation\entity\Feedback.java
+C:\Users\User\Desktop\stayeasy-clean\Backend\colocation-service\src\main\java\com\stayeasy\colocation\exception\BadGatewayException.java
 C:\Users\User\Desktop\stayeasy-clean\Backend\colocation-service\src\main\java\com\stayeasy\colocation\exception\ConflictException.java
 C:\Users\User\Desktop\stayeasy-clean\Backend\colocation-service\src\main\java\com\stayeasy\colocation\controller\SharedStayController.java
 C:\Users\User\Desktop\stayeasy-clean\Backend\colocation-service\src\main\java\com\stayeasy\colocation\repository\SharedStayRepository.java

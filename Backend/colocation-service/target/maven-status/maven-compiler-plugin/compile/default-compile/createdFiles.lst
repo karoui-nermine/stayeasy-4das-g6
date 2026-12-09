@@ -23,6 +23,7 @@ com\stayeasy\colocation\controller\ActivityController.class
 com\stayeasy\colocation\mapper\ActivityMapper.class
 com\stayeasy\colocation\config\RabbitConfig.class
 com\stayeasy\colocation\service\FeedbackService.class
+com\stayeasy\colocation\exception\BadGatewayException.class
 com\stayeasy\colocation\exception\ErrorResponse.class
 com\stayeasy\colocation\mapper\FeedbackMapper.class
 com\stayeasy\colocation\dto\JoinRequest.class

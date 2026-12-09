@@ -18,6 +18,9 @@ import com.stayeasy.colocation.repository.SharedStayRepository;
 import com.stayeasy.colocation.repository.StayMemberRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import feign.RetryableException;
+import feign.codec.DecodeException;
+import com.stayeasy.colocation.exception.BadGatewayException;
 
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -113,9 +116,17 @@ public class SharedStayService {
         try {
             return accommodationClient.get(accommodationId);
         } catch (FeignException.NotFound e) {
-            throw new ResourceNotFoundException("Hébergement introuvable");
-        } catch (Exception e) {
+            throw new ResourceNotFoundException("Hébergement introuvable : " + accommodationId);
+        } catch (RetryableException e) {
             throw new ServiceUnavailableException("Service Accommodation indisponible");
+        } catch (DecodeException e) {
+            throw new BadGatewayException("Réponse invalide du service Accommodation");
+        } catch (FeignException e) {
+            if (e.status() == 503) {
+                throw new ServiceUnavailableException("Service Accommodation indisponible");
+            }
+            throw new BadGatewayException(
+                    "Erreur du service Accommodation (HTTP " + e.status() + ")");
         }
     }
 

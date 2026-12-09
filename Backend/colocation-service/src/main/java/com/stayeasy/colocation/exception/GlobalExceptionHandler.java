@@ -26,6 +26,10 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, e.getMessage());
     }
 
+    @ExceptionHandler(BadGatewayException.class)
+    public ResponseEntity<ErrorResponse> badGateway(BadGatewayException e) {
+        return build(HttpStatus.BAD_GATEWAY, e.getMessage());
+    }
     @ExceptionHandler(ServiceUnavailableException.class)
     public ResponseEntity<ErrorResponse> unavailable(ServiceUnavailableException e) {
         return build(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
@@ -35,7 +39,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> validation(MethodArgumentNotValidException e) {
         String msg = e.getBindingResult().getFieldErrors().stream()
                 .map(f -> f.getField() + " : " + f.getDefaultMessage())
-                .reduce((a, b) -> a + " ; " + b).orElse("Données invalides");
+                .reduce((a, b) -> a + " ; " + b).orElse("DonnÃ©es invalides");
         return build(HttpStatus.BAD_REQUEST, msg);
     }
 
@@ -44,3 +48,4 @@ public class GlobalExceptionHandler {
                 .body(new ErrorResponse(LocalDateTime.now(), status.value(), status.getReasonPhrase(), message));
     }
 }
+
