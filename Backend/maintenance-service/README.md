@@ -22,7 +22,7 @@ Le microservice **Maintenance** gère les problèmes techniques des chambres : f
 | OpenFeign + Spring Cloud LoadBalancer | Appel synchrone vers Accommodation, par son **nom** Eureka |
 | RabbitMQ + Spring AMQP | Publication d'événements asynchrones |
 | Eureka Client | Enregistrement dans l'annuaire des services |
-| Spring Cloud Gateway | Point d'entrée unique (port 8080) |
+| Spring Cloud Gateway | Point d'entrée unique (port 9000 en local, comme en TP ; 8080 en Docker) |
 | springdoc-openapi | Swagger UI |
 | Lombok | Génère getters/setters |
 | Maven | Dépendances et compilation |
@@ -59,9 +59,9 @@ com.stayeasy.maintenance
 
 ```
 Postman / Angular
-   │  http://localhost:8080/api/maintenances/...
+   │  http://localhost:9000/api/maintenances/...
    ▼
-API Gateway :8080 ── route /api/maintenances/** -> lb://maintenance ──► Eureka :8761 (« où est maintenance ? »)
+API Gateway :9000 ── route /api/maintenances/** -> lb://maintenance ──► Eureka :8761 (« où est maintenance ? »)
    │
    ▼
 MAINTENANCE :8083 ──► MySQL (maintenance_db)
@@ -144,7 +144,7 @@ En local, ce qui est propre au PC (le mot de passe MySQL de XAMPP est vide) n'es
 | Accommodation | 8081 | variable d'environnement `SPRING_APPLICATION_JSON` (MySQL de XAMPP, base `accommodation_db`) + driver MySQL ajouté au classpath (*Modify options → Modify classpath* : `mysql-connector-j-8.3.0.jar` du dossier `.m2`), car il est prévu pour PostgreSQL, non installé |
 | Notification | 8086 | variable d'environnement `SPRING_APPLICATION_JSON` (MySQL de XAMPP, base `notification_db`) |
 | Maintenance | 8083 | variable d'environnement `SPRING_APPLICATION_JSON` = `{"spring.datasource.password":"","eureka.instance.ip-address":"127.0.0.1"}` |
-| Gateway | 8080 | profil `local` (VM options : `-Dspring.profiles.active=local`) |
+| Gateway | 9000 | profil `local` + port 9000 comme en TP (VM options : `-Dspring.profiles.active=local -Dserver.port=9000`). Le fichier de la Gateway garde 8080, utilisé en Docker |
 
 Valeur de `SPRING_APPLICATION_JSON` pour Accommodation (remplacer `accommodation_db` par `notification_db` pour Notification) :
 ```json
@@ -165,9 +165,11 @@ Sur le PC de démonstration, ces réglages sont enregistrés dans des configurat
 ```powershell
 docker compose up --build
 ```
+En Docker, la Gateway est sur le port **8080** (celui de `docker-compose.yml`) : dans les URLs de ce README, remplacer `9000` par `8080`.
+
 Attention aux conflits de ports avec les outils installés sur le PC : arrêter **MySQL dans XAMPP** (3306) et le **service Windows RabbitMQ** (5672/15672) avant de lancer Docker. En Docker, la Gateway exige un jeton Keycloak avec le rôle `EQUIPE_TECHNIQUE` ou `PROPRIETAIRE` : obtenir un jeton auprès de Keycloak (http://localhost:8180, compte de démonstration `tech`, client `stayeasy-frontend`) puis, dans Postman, **Authorization → Bearer Token**.
 
-## 6. Endpoints (toujours via la Gateway : `http://localhost:8080`)
+## 6. Endpoints (toujours via la Gateway : `http://localhost:9000`)
 
 | # | Méthode | URL | Description | Corps JSON | Codes |
 |---|---|---|---|---|---|
@@ -184,7 +186,7 @@ Attention aux conflits de ports avec les outils installés sur le PC : arrêter 
 
 **Exemple : créer une demande**
 ```http
-POST http://localhost:8080/api/maintenances
+POST http://localhost:9000/api/maintenances
 Content-Type: application/json
 
 {
@@ -302,7 +304,7 @@ Dans l'interface RabbitMQ : onglet **Exchanges** → `stayeasy.events` → **Bin
 
 ## 9. Tests avec Postman
 
-Toutes les requêtes passent par la Gateway : `http://localhost:8080`. Pour les `POST`, `PUT` et `PATCH` : **Body → raw → JSON**.
+Toutes les requêtes passent par la Gateway : `http://localhost:9000`. Pour les `POST`, `PUT` et `PATCH` : **Body → raw → JSON**.
 
 Préparation, une chambre dans Accommodation : `POST /api/rooms`
 ```json
@@ -329,7 +331,7 @@ Préparation, une chambre dans Accommodation : `POST /api/rooms`
 | Table créée | XAMPP → **Start** sur Apache, puis http://localhost/phpmyadmin → `maintenance_db` → `maintenance` | les 13 colonnes du §3.3 |
 | Données | `C:\xampp\mysql\bin\mysql.exe -uroot maintenance_db -e "SELECT id,title,type,status FROM maintenance;"` | les demandes créées |
 | Eureka | http://localhost:8761 | `MAINTENANCE`, `ACCOMMODATION`, `NOTIFICATION`, `API-GATEWAY` UP |
-| Gateway | `GET http://localhost:8080/api/maintenances` | même résultat qu'en direct sur 8083 |
+| Gateway | `GET http://localhost:9000/api/maintenances` | même résultat qu'en direct sur 8083 |
 | RabbitMQ | http://localhost:15672 → Queues / Exchanges | `notification.queue`, `stayeasy.events` |
 | SQL généré | console de Maintenance (`spring.jpa.show-sql=true`) | `insert into maintenance ...` |
 
@@ -338,7 +340,7 @@ Préparation, une chambre dans Accommodation : `POST /api/rooms`
 - [ ] XAMPP MySQL démarré, RabbitMQ démarré
 - [ ] `StayEasy - tout lancer (local)` lancé dans IntelliJ, 4 services visibles dans Eureka
 - [ ] `/actuator/health` → `db` et `rabbit` UP
-- [ ] Tous les appels Postman passent par **8080** (Gateway), pas par 8083
+- [ ] Tous les appels Postman passent par **9000** (Gateway), pas par 8083
 - [ ] CRUD complet + filtres par statut et par type
 - [ ] Workflow : affecter → IN_PROGRESS → terminer (et refus 409 si on saute une étape)
 - [ ] Scénario 1 : 201 (chambre existante) / 404 (inexistante) / 503 (Accommodation arrêté)

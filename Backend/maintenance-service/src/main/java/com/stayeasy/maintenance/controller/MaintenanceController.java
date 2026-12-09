@@ -19,7 +19,7 @@ import java.util.List;
 /**
  * Endpoints REST du microservice Maintenance.
  * Le Controller ne contient aucune règle métier : il reçoit la requête, appelle le Service,
- * et renvoie la réponse. Via la Gateway : http://localhost:8080/api/maintenances
+ * et renvoie la réponse. Via la Gateway : http://localhost:9000/api/maintenances
  */
 @RestController
 @RequestMapping("/api/maintenances")
