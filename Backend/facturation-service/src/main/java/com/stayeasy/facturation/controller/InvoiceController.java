@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import java.util.Map;
 
+// Contrôleur REST exposant le CRUD et les scénarios de facturation
 @RestController
 @RequestMapping("/api/invoices")
 @Tag(name = "Factures", description = "CRUD factures et lignes, OpenFeign reservation-service et simulation RabbitMQ")
