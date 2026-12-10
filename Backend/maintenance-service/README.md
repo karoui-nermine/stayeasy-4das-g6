@@ -149,7 +149,7 @@ En local, ce qui est propre au PC (le mot de passe MySQL de XAMPP est vide) n'es
 | Accommodation | 8081 | variable d'environnement `SPRING_APPLICATION_JSON` (MySQL de XAMPP, base `accommodation_db`) + driver MySQL ajouté au classpath (*Modify options → Modify classpath* : `mysql-connector-j-8.3.0.jar` du dossier `.m2`), car il est prévu pour PostgreSQL, non installé |
 | Notification | 8086 | variable d'environnement `SPRING_APPLICATION_JSON` (MySQL de XAMPP, base `notification_db`) |
 | Maintenance | 8083 | variable d'environnement `SPRING_APPLICATION_JSON` = `{"spring.datasource.password":"","eureka.instance.ip-address":"127.0.0.1"}` |
-| Gateway | 9000 | profil `local` + port 9000 comme en TP (VM options : `-Dspring.profiles.active=local -Dserver.port=9000`). Le fichier de la Gateway garde 8080, utilisé en Docker |
+| Gateway | 9000 | profil `local` (VM options : `-Dspring.profiles.active=local`). Le port 9000, comme en TP, est écrit dans `application-local.yml` de la Gateway ; `application.yml` garde 8080, utilisé par Docker et le Frontend |
 
 Valeur de `SPRING_APPLICATION_JSON` pour Accommodation (remplacer `accommodation_db` par `notification_db` pour Notification) :
 ```json
@@ -421,6 +421,6 @@ Le microservice applique la démarche de chaque atelier. Ce qui est propre à un
 | Fichier | Modification | Pourquoi |
 |---|---|---|
 | `api-gateway/.../SecurityConfig.java` | `@Profile("!local")` | la sécurité Keycloak reste active par défaut (Docker) |
-| `api-gateway/.../LocalSecurityConfig.java`, `application-local.yml` | nouveaux | profil `local` : pas de jeton, car Keycloak ne tourne qu'en Docker |
+| `api-gateway/.../LocalSecurityConfig.java`, `application-local.yml` | nouveaux | profil `local` : pas de jeton, car Keycloak ne tourne qu'en Docker ; port **9000** comme en TP |
 
 Sans le profil `local`, la Gateway fonctionne exactement comme avant.

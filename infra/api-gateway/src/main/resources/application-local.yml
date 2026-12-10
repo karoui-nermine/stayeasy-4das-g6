@@ -1,5 +1,9 @@
 # Profil LOCAL (sans Docker) - active avec : --spring.profiles.active=local
 # La securite Keycloak est remplacee par LocalSecurityConfig (tout est autorise).
+# En local, la Gateway ecoute sur le port 9000 (comme en TP).
+# Sans ce profil (Docker), elle garde le port 8080 de application.yml.
+server:
+  port: 9000
 eureka:
   instance:
     ip-address: 127.0.0.1
