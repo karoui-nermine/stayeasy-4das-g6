@@ -11,7 +11,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 @RestController
 @RequestMapping("/api/accommodations")
 @Tag(name = "Hebergements")
@@ -41,6 +42,9 @@ public class AccommodationController {
         return service.create(request);
     }
 
+    @Operation(summary = "Récupérer un hébergement par ID")
+    @ApiResponse(responseCode = "200", description = "Hébergement trouvé")
+    @ApiResponse(responseCode = "404", description = "Hébergement introuvable")
     @PutMapping("/{id}")
     public AccommodationResponse update(@PathVariable Long id, @RequestBody AccommodationRequest request) {
         return service.update(id, request);

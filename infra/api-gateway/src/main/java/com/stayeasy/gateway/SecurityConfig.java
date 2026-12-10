@@ -24,6 +24,7 @@ public class SecurityConfig {
         .pathMatchers(HttpMethod.POST,"/api/accommodations/**").hasRole("PROPRIETAIRE")
         .pathMatchers(HttpMethod.PUT,"/api/accommodations/**").hasRole("PROPRIETAIRE")
         .pathMatchers(HttpMethod.DELETE,"/api/accommodations/**").hasRole("PROPRIETAIRE")
+              .pathMatchers(HttpMethod.GET, "/api/accommodations/**").permitAll()
         .anyExchange().authenticated())
       .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(converter())))
       .build();

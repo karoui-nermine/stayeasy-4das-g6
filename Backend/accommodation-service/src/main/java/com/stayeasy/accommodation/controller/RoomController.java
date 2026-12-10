@@ -9,10 +9,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 @RestController
 @RequestMapping("/api/rooms")
 @Tag(name = "Chambres")
+
 public class RoomController {
 
     private final RoomService service;
@@ -25,7 +27,9 @@ public class RoomController {
     public List<RoomResponse> all(@RequestParam(required = false) Long accommodationId) {
         return service.findAll(accommodationId);
     }
-
+    @Operation(summary = "Récupérer un room par ID")
+    @ApiResponse(responseCode = "200", description = "room trouvé")
+    @ApiResponse(responseCode = "404", description = "room introuvable")
     @GetMapping("/{id}")
     public RoomResponse one(@PathVariable Long id) {
         return service.findById(id);
