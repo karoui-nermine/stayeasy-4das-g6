@@ -27,7 +27,7 @@ docker compose down -v
 | Élément | URL |
 |---|---|
 | Application Angular | http://localhost:3000 |
-| API Gateway | http://localhost:8080 |
+| API Gateway | http://localhost:9000 |
 | Eureka | http://localhost:8761 |
 | Keycloak | http://localhost:8180 |
 | RabbitMQ | http://localhost:15672 |
