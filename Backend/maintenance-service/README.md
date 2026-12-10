@@ -149,7 +149,7 @@ En local, ce qui est propre au PC (le mot de passe MySQL de XAMPP est vide) n'es
 | Accommodation | 8081 | variable d'environnement `SPRING_APPLICATION_JSON` (MySQL de XAMPP, base `accommodation_db`) + driver MySQL ajouté au classpath (*Modify options → Modify classpath* : `mysql-connector-j-8.3.0.jar` du dossier `.m2`), car il est prévu pour PostgreSQL, non installé |
 | Notification | 8086 | variable d'environnement `SPRING_APPLICATION_JSON` (MySQL de XAMPP, base `notification_db`) |
 | Maintenance | 8083 | variable d'environnement `SPRING_APPLICATION_JSON` = `{"spring.datasource.password":"","eureka.instance.ip-address":"127.0.0.1"}` |
-| Gateway | 9000 (dans `application.yml`) | VM options : `-Dgateway.security.enabled=false -Deureka.instance.ip-address=127.0.0.1` (pas de jeton Keycloak sans Docker) |
+| Gateway | 9000 (dans `application.properties`) | VM options : `-Dgateway.security.enabled=false -Deureka.instance.ip-address=127.0.0.1` (pas de jeton Keycloak sans Docker) |
 
 Valeur de `SPRING_APPLICATION_JSON` pour Accommodation (remplacer `accommodation_db` par `notification_db` pour Notification) :
 ```json
@@ -419,7 +419,7 @@ Le microservice applique la démarche de chaque atelier. Ce qui est propre à un
 | Fichier | Modification | Pourquoi |
 |---|---|---|
 | `api-gateway/.../SecurityConfig.java` | interrupteur `gateway.security.enabled` (vrai par défaut) | sans Docker, Keycloak ne tourne pas : lancée avec `-Dgateway.security.enabled=false`, la Gateway accepte les requêtes sans jeton. Par défaut et en Docker, la sécurité Keycloak est inchangée |
-| `api-gateway/.../application.yml` | `server.port: 9000` | port de la Gateway comme en TP |
+| `api-gateway/.../application.yml` → `application.properties` | même contenu, écrit en `.properties` comme dans l'atelier API Gateway (méthode 2 : `spring.cloud.gateway.routes[0].id=...`) ; `server.port=9000` | format et port de la Gateway comme en TP |
 | `docker-compose.yml` | `api-gateway` : `"9000:9000"` | suit le nouveau port de la Gateway |
 | `Frontend/src/app/api.service.ts` | `http://localhost:9000` | le Frontend appelle la Gateway sur son nouveau port |
 | `README.md` (racine) | API Gateway : `http://localhost:9000` | idem |
