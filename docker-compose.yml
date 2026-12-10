@@ -26,7 +26,7 @@ services:
     ports: ["8761:8761"]
   api-gateway:
     build: ./infra/api-gateway
-    ports: ["8080:8080"]
+    ports: ["9000:9000"]
     environment: { EUREKA_URL: "http://eureka:8761/eureka", KEYCLOAK_JWK: "http://keycloak:8080/realms/stayeasy/protocol/openid-connect/certs" }
     depends_on: [eureka, keycloak]
   accommodation-service:

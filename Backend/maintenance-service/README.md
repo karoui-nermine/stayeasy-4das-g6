@@ -22,7 +22,7 @@ Le microservice **Maintenance** gère les problèmes techniques des chambres : f
 | OpenFeign + Spring Cloud LoadBalancer | Appel synchrone vers Accommodation, par son **nom** Eureka |
 | RabbitMQ + Spring AMQP | Publication d'événements asynchrones |
 | Eureka Client | Enregistrement dans l'annuaire des services |
-| Spring Cloud Gateway | Point d'entrée unique (port 9000 en local, comme en TP ; 8080 en Docker) |
+| Spring Cloud Gateway | Point d'entrée unique (port 9000, comme en TP) |
 | springdoc-openapi | Swagger UI |
 | Lombok | Génère getters/setters |
 | Maven | Dépendances et compilation |
@@ -149,7 +149,7 @@ En local, ce qui est propre au PC (le mot de passe MySQL de XAMPP est vide) n'es
 | Accommodation | 8081 | variable d'environnement `SPRING_APPLICATION_JSON` (MySQL de XAMPP, base `accommodation_db`) + driver MySQL ajouté au classpath (*Modify options → Modify classpath* : `mysql-connector-j-8.3.0.jar` du dossier `.m2`), car il est prévu pour PostgreSQL, non installé |
 | Notification | 8086 | variable d'environnement `SPRING_APPLICATION_JSON` (MySQL de XAMPP, base `notification_db`) |
 | Maintenance | 8083 | variable d'environnement `SPRING_APPLICATION_JSON` = `{"spring.datasource.password":"","eureka.instance.ip-address":"127.0.0.1"}` |
-| Gateway | 9000 | profil `local` (VM options : `-Dspring.profiles.active=local`). Le port 9000, comme en TP, est écrit dans `application-local.yml` de la Gateway ; `application.yml` garde 8080, utilisé par Docker et le Frontend |
+| Gateway | 9000 (dans `application.yml`) | VM options : `-Dgateway.security.enabled=false -Deureka.instance.ip-address=127.0.0.1` (pas de jeton Keycloak sans Docker) |
 
 Valeur de `SPRING_APPLICATION_JSON` pour Accommodation (remplacer `accommodation_db` par `notification_db` pour Notification) :
 ```json
@@ -165,15 +165,13 @@ Pour une **2e instance** de Maintenance (atelier Eureka, montée en charge) : la
 
 > Erreur `Communications link failure ... Connection refused` au démarrage = MySQL n'est pas démarré : XAMPP → **Start** sur MySQL. Si MySQL refuse de démarrer, vérifier dans le Gestionnaire des tâches qu'aucun ancien `mysqld.exe` n'est resté bloqué.
 
-> En profil `local`, la Gateway **n'exige pas de jeton Keycloak** (classe `LocalSecurityConfig`), car Keycloak ne tourne qu'en Docker. Sans le profil `local`, la sécurité Keycloak normale (`SecurityConfig`) s'applique.
+> Lancée avec `-Dgateway.security.enabled=false`, la Gateway **n'exige pas de jeton Keycloak**, car Keycloak ne tourne qu'en Docker (interrupteur dans `SecurityConfig`). Sans ce réglage, la sécurité Keycloak normale s'applique : ▶ directement à côté de `main` dans `GatewayApplication` donne donc **401**.
 
 ### 5.2 Avec Docker Compose
 
 ```powershell
 docker compose up --build
 ```
-En Docker, la Gateway est sur le port **8080** (celui de `docker-compose.yml`) : dans les URLs de ce README, remplacer `9000` par `8080`.
-
 Attention aux conflits de ports avec les outils installés sur le PC : arrêter **MySQL dans XAMPP** (3306) et le **service Windows RabbitMQ** (5672/15672) avant de lancer Docker. En Docker, la Gateway exige un jeton Keycloak avec le rôle `EQUIPE_TECHNIQUE` ou `PROPRIETAIRE` : obtenir un jeton auprès de Keycloak (http://localhost:8180, compte de démonstration `tech`, client `stayeasy-frontend`) puis, dans Postman, **Authorization → Bearer Token**.
 
 ## 6. Endpoints (toujours via la Gateway : `http://localhost:9000`)
@@ -420,7 +418,10 @@ Le microservice applique la démarche de chaque atelier. Ce qui est propre à un
 
 | Fichier | Modification | Pourquoi |
 |---|---|---|
-| `api-gateway/.../SecurityConfig.java` | `@Profile("!local")` | la sécurité Keycloak reste active par défaut (Docker) |
-| `api-gateway/.../LocalSecurityConfig.java`, `application-local.yml` | nouveaux | profil `local` : pas de jeton, car Keycloak ne tourne qu'en Docker ; port **9000** comme en TP |
+| `api-gateway/.../SecurityConfig.java` | interrupteur `gateway.security.enabled` (vrai par défaut) | sans Docker, Keycloak ne tourne pas : lancée avec `-Dgateway.security.enabled=false`, la Gateway accepte les requêtes sans jeton. Par défaut et en Docker, la sécurité Keycloak est inchangée |
+| `api-gateway/.../application.yml` | `server.port: 9000` | port de la Gateway comme en TP |
+| `docker-compose.yml` | `api-gateway` : `"9000:9000"` | suit le nouveau port de la Gateway |
+| `Frontend/src/app/api.service.ts` | `http://localhost:9000` | le Frontend appelle la Gateway sur son nouveau port |
+| `README.md` (racine) | API Gateway : `http://localhost:9000` | idem |
 
-Sans le profil `local`, la Gateway fonctionne exactement comme avant.
+Sans `-Dgateway.security.enabled=false`, la sécurité de la Gateway fonctionne exactement comme avant.

@@ -1,4 +1,5 @@
 package com.stayeasy.gateway;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.*;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.http.HttpMethod;
@@ -13,10 +14,20 @@ import org.springframework.security.web.server.SecurityWebFilterChain;
 import reactor.core.publisher.Mono;
 import java.util.*;
 import java.util.stream.Collectors;
-/** Securite normale (Docker) : jeton Keycloak obligatoire. Desactivee seulement avec le profil "local". */
-@Configuration @EnableWebFluxSecurity @Profile("!local")
+/**
+ * Securite : jeton Keycloak obligatoire (par defaut, et en Docker).
+ * Pour tester sur le PC sans Docker ni Keycloak, lancer la Gateway avec
+ * -Dgateway.security.enabled=false : toutes les requetes sont alors acceptees.
+ */
+@Configuration @EnableWebFluxSecurity
 public class SecurityConfig {
+  @Value("${gateway.security.enabled:true}") private boolean securityEnabled;
   @Bean SecurityWebFilterChain chain(ServerHttpSecurity http){
+    if (!securityEnabled) {
+      return http.csrf(ServerHttpSecurity.CsrfSpec::disable)
+        .authorizeExchange(a -> a.anyExchange().permitAll())
+        .build();
+    }
     return http.csrf(ServerHttpSecurity.CsrfSpec::disable)
       .authorizeExchange(a -> a
         .pathMatchers(HttpMethod.OPTIONS).permitAll()

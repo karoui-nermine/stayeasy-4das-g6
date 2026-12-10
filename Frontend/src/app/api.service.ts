@@ -4,7 +4,7 @@ import { firstValueFrom } from 'rxjs';
 
 @Injectable({ providedIn: 'root' })
 export class ApiService {
-  private readonly base = 'http://localhost:8080';
+  private readonly base = 'http://localhost:9000';
   constructor(private http: HttpClient) {}
   get<T = any>(path: string): Promise<T> { return firstValueFrom(this.http.get<T>(this.base + path)); }
   post<T = any>(path: string, body: unknown): Promise<T> { return firstValueFrom(this.http.post<T>(this.base + path, body)); }
