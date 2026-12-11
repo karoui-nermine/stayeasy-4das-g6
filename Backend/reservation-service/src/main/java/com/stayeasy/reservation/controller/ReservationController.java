@@ -10,11 +10,19 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 
 @RestController
 @RequestMapping("/api/reservations")
 @Tag(name = "Reservations")
 public class ReservationController {
+    @Value("${server.port}")
+    private String port;
+
+    @GetMapping("/port")
+    public String port() {
+        return "Instance sur le port " + port;
+    }
 
     private final ReservationService service;
 

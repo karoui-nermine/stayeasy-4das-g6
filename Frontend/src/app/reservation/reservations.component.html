@@ -1,117 +1,253 @@
-<header class="page-head">
+<div class="reservations-page">
+  <header class="page-head">
     <div>
-        <p class="eyebrow">Plateforme de séjours &amp; bien-être</p>
-        <h1>Réservations</h1>
+      <p class="eyebrow">PLATEFORME DE SÉJOURS &amp; BIEN-ÊTRE</p>
+      <h1>Réservations</h1>
     </div>
-    <button type="button" class="btn btn-teal" (click)="openNew()">Nouvelle réservation</button>
-</header>
+    <button type="button" class="btn btn-teal new-booking" (click)="openNew()">
+      <span aria-hidden="true">＋</span>
+      Nouvelle réservation
+    </button>
+  </header>
 
-@if (error) { <div class="notice notice-error" role="alert">{{ error }}</div> }
-@if (success) { <div class="notice notice-ok" role="status">{{ success }}</div> }
+  <section class="hero-banner" aria-label="Présentation des réservations">
+    <div>
+      <h2>Gérez vos séjours en toute simplicité</h2>
+      <p>Consultez, confirmez et suivez chaque réservation.</p>
+    </div>
+  </section>
 
-@if (showForm) {
-    <section class="card">
-        <div class="card-head">
-            <div>
-                <h2>{{ editingId ? 'Modifier la réservation #' + editingId : 'Nouvelle réservation' }}</h2>
-                <p class="sub">
-                    {{ editingId ? 'Seules les dates peuvent être modifiées, tant que la réservation est en attente.' : 'Renseignez le séjour. Le montant est calculé automatiquement.' }}
-                </p>
-            </div>
-        </div>
+  @if (error) {
+    <div class="notice notice-error" role="alert">{{ error }}</div>
+  }
+  @if (success) {
+    <div class="notice notice-ok" role="status">{{ success }}</div>
+  }
 
-        <form [formGroup]="form" (ngSubmit)="save()" class="form-grid">
-            <div class="field">
-                <label for="roomId">N° de chambre</label>
-                <input id="roomId" type="number" min="1" formControlName="roomId" [class.invalid]="invalid('roomId')" />
-                @if (invalid('roomId')) { <span class="err">Indiquez un numéro de chambre</span> }
-            </div>
+  <section class="stats-grid" aria-label="Statistiques des réservations">
+    <article class="stat-card">
+      <span class="stat-icon" aria-hidden="true">🗓️</span>
+      <div><strong>{{ items.length }}</strong><span>Réservations</span></div>
+    </article>
+    <article class="stat-card">
+      <span class="stat-icon" aria-hidden="true">⌛</span>
+      <div><strong>{{ pendingCount }}</strong><span>En attente</span></div>
+    </article>
+    <article class="stat-card">
+      <span class="stat-icon" aria-hidden="true">✅</span>
+      <div><strong>{{ confirmedCount }}</strong><span>Confirmées</span></div>
+    </article>
+    <article class="stat-card">
+      <span class="stat-icon" aria-hidden="true">💰</span>
+      <div>
+        <strong>{{ totalAmount | number:'1.0-2' }}</strong>
+        <span>Montant total (DT)</span>
+      </div>
+    </article>
+  </section>
 
-            <div class="field">
-                <label for="guestName">Nom du client</label>
-                <input id="guestName" formControlName="guestName" [class.invalid]="invalid('guestName')" />
-                @if (invalid('guestName')) { <span class="err">Indiquez le nom du client</span> }
-            </div>
-
-            <div class="field">
-                <label for="guestId">Identifiant du client</label>
-                <input id="guestId" formControlName="guestId" [class.invalid]="invalid('guestId')" />
-                @if (invalid('guestId')) { <span class="err">Indiquez l'identifiant</span> }
-            </div>
-
-            <div class="field">
-                <label for="checkIn">Arrivée</label>
-                <input id="checkIn" type="date" formControlName="checkIn" [class.invalid]="invalid('checkIn')" />
-                @if (invalid('checkIn')) { <span class="err">Choisissez la date d'arrivée</span> }
-            </div>
-
-            <div class="field">
-                <label for="checkOut">Départ</label>
-                <input id="checkOut" type="date" formControlName="checkOut" [class.invalid]="invalid('checkOut')" />
-                @if (invalid('checkOut')) { <span class="err">Choisissez la date de départ</span> }
-            </div>
-
-            @if (form.hasError('dates')) {
-                <p class="err full">Le départ doit être après l'arrivée.</p>
-            }
-
-            <div class="form-actions full">
-                <button type="submit" class="btn btn-primary" [disabled]="saving">
-                    {{ saving ? 'Enregistrement...' : (editingId ? 'Enregistrer les dates' : 'Créer la réservation') }}
-                </button>
-                <button type="button" class="btn btn-ghost" (click)="close()">Annuler</button>
-            </div>
-        </form>
-    </section>
-}
-
-<section class="card">
-    <div class="card-head">
+  @if (showForm) {
+    <section class="form-card" aria-labelledby="booking-form-title">
+      <div class="section-heading">
         <div>
-            <h2>Réservations</h2>
-            <p class="sub">Consultez et gérez les séjours enregistrés.</p>
+          <h2 id="booking-form-title">{{ editingId ? 'Modifier la réservation' : 'Nouvelle réservation' }}</h2>
+          <p>Renseignez les informations du séjour. Les champs marqués d’une erreur sont à corriger.</p>
         </div>
-        <button type="button" class="btn btn-primary" (click)="load()">Actualiser</button>
+      </div>
+
+      <div class="form-layout">
+        <aside class="form-story">
+          <div class="story-copy">
+            <span class="story-kicker">VOTRE PROCHAIN SÉJOUR</span>
+            <h3>Réservez votre séjour</h3>
+            <ul>
+              <li>Confirmation rapide</li>
+              <li>Annulation simple</li>
+              <li>Chambres confortables</li>
+            </ul>
+          </div>
+        </aside>
+
+        <form [formGroup]="form" (ngSubmit)="save()" class="booking-form">
+          <div class="fields-grid">
+            <div class="field">
+              <label for="roomId">N° de chambre</label>
+              <div class="input-wrap">
+                <span aria-hidden="true">🛏️</span>
+                <input id="roomId" type="number" min="1" placeholder="Ex : 2"
+                  formControlName="roomId" [class.invalid]="invalid('roomId')"
+                  [attr.aria-invalid]="invalid('roomId')" />
+              </div>
+              @if (invalid('roomId')) {
+                <span class="err" role="alert">Indiquez un numéro de chambre valide.</span>
+              }
+            </div>
+
+            <div class="field">
+              <label for="guestId">Identifiant du client</label>
+              <div class="input-wrap">
+                <span class="id-icon" aria-hidden="true">ID</span>
+                <input id="guestId" placeholder="Ex : C-102" formControlName="guestId"
+                  [class.invalid]="invalid('guestId')" [attr.aria-invalid]="invalid('guestId')" />
+              </div>
+              @if (invalid('guestId')) {
+                <span class="err" role="alert">Indiquez l’identifiant du client.</span>
+              }
+            </div>
+
+            <div class="field field-wide">
+              <label for="guestName">Nom du client</label>
+              <div class="input-wrap">
+                <span aria-hidden="true">👤</span>
+                <input id="guestName" placeholder="Nom et prénom" formControlName="guestName"
+                  [class.invalid]="invalid('guestName')" [attr.aria-invalid]="invalid('guestName')" />
+              </div>
+              @if (invalid('guestName')) {
+                <span class="err" role="alert">Indiquez le nom du client.</span>
+              }
+            </div>
+
+            <div class="field">
+              <label for="checkIn">Arrivée</label>
+              <div class="input-wrap">
+                <span aria-hidden="true">🗓️</span>
+                <input id="checkIn" type="date" formControlName="checkIn"
+                  [class.invalid]="invalid('checkIn')" [attr.aria-invalid]="invalid('checkIn')" />
+              </div>
+              @if (invalid('checkIn')) {
+                <span class="err" role="alert">Choisissez une date d’arrivée.</span>
+              }
+            </div>
+
+            <div class="field">
+              <label for="checkOut">Départ</label>
+              <div class="input-wrap">
+                <span aria-hidden="true">🗓️</span>
+                <input id="checkOut" type="date" formControlName="checkOut"
+                  [class.invalid]="invalid('checkOut')" [attr.aria-invalid]="invalid('checkOut')" />
+              </div>
+              @if (invalid('checkOut')) {
+                <span class="err" role="alert">Choisissez une date de départ.</span>
+              }
+            </div>
+          </div>
+
+          @if (form.hasError('dates') && (form.controls.checkIn.touched || form.controls.checkOut.touched)) {
+            <p class="err date-error" role="alert">Le départ doit être après la date d’arrivée.</p>
+          }
+
+          <div class="price-summary" aria-live="polite">
+            <div><span>Tarif / nuit</span><strong>
+              {{ nightlyRate === null ? '—' : (nightlyRate | number:'1.0-2') }} DT
+            </strong></div>
+            <div><span>Nuits</span><strong>{{ stayNights }}</strong></div>
+            <div class="summary-total"><span>Total estimé</span><strong>
+              {{ estimatedTotal === null ? '—' : (estimatedTotal | number:'1.0-2') }} DT
+            </strong></div>
+            @if (nightlyRate === null) {
+              <p class="rate-note">Le tarif réel sera calculé par le service de réservation. Aucun tarif indicatif enregistré pour cette chambre.</p>
+            } @else {
+              <p class="rate-note">Tarif indicatif basé sur la dernière réservation enregistrée pour cette chambre.</p>
+            }
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" [disabled]="saving">
+              {{ saving ? 'Enregistrement...' : (editingId ? 'Enregistrer les dates' : 'Créer la réservation') }}
+            </button>
+            <button type="button" class="btn btn-ghost" (click)="close()">Annuler</button>
+          </div>
+        </form>
+      </div>
+    </section>
+  }
+
+  <section class="reservations-panel" aria-labelledby="reservations-title">
+    <div class="list-heading">
+      <div>
+        <h2 id="reservations-title">Réservations</h2>
+        <p>Consultez et gérez les séjours enregistrés.</p>
+      </div>
+      <button type="button" class="btn btn-primary refresh-button" (click)="load()" [disabled]="loading">
+        <span aria-hidden="true">↻</span>
+        {{ loading ? 'Actualisation...' : 'Actualiser' }}
+      </button>
     </div>
 
-    @if (items.length === 0) {
-        <div class="empty">Aucune réservation pour le moment. Créez la première avec « Nouvelle réservation ».</div>
+    <div class="filter-row" role="group" aria-label="Filtrer les réservations par statut">
+      <button type="button" class="filter-chip" [class.active]="activeFilter === 'ALL'"
+        [attr.aria-pressed]="activeFilter === 'ALL'" (click)="setFilter('ALL')">Toutes</button>
+      <button type="button" class="filter-chip" [class.active]="activeFilter === 'PENDING'"
+        [attr.aria-pressed]="activeFilter === 'PENDING'" (click)="setFilter('PENDING')">En attente</button>
+      <button type="button" class="filter-chip" [class.active]="activeFilter === 'CONFIRMED'"
+        [attr.aria-pressed]="activeFilter === 'CONFIRMED'" (click)="setFilter('CONFIRMED')">Confirmées</button>
+    </div>
+
+    @if (loading) {
+      <div class="loading-state" role="status" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span>
+        Chargement des réservations...
+      </div>
+    } @else if (items.length === 0) {
+      <div class="empty-state">
+        <span class="empty-icon" aria-hidden="true">🛎️</span>
+        <h3>Aucune réservation</h3>
+        <p>Vos prochains séjours apparaîtront ici.</p>
+        <button type="button" class="btn btn-primary" (click)="openNew()">Créer une réservation</button>
+      </div>
+    } @else if (filteredItems.length === 0) {
+      <div class="empty-filter">Aucune réservation dans cette catégorie.</div>
     } @else {
-        <div class="table-wrap">
-            <table>
-                <thead>
-                <tr>
-                    <th>N°</th><th>Client</th><th>Chambre</th><th>Arrivée</th><th>Départ</th><th>Total</th><th>Statut</th><th></th>
-                </tr>
-                </thead>
-                <tbody>
-                    @for (r of items; track r.id) {
-                        <tr>
-                            <td>#{{ r.id }}</td>
-                            <td class="strong">{{ r.guestName }}</td>
-                            <td>{{ r.roomId }}</td>
-                            <td>{{ r.checkIn }}</td>
-                            <td>{{ r.checkOut }}</td>
-                            <td>{{ r.totalAmount ?? '—' }}</td>
-                            <td><span class="badge" [class]="r.status">{{ label(r.status) }}</span></td>
-                            <td>
-                                <div class="row-actions">
-                                    @if (r.status === 'PENDING') {
-                                        <button type="button" class="btn btn-sm" (click)="edit(r)">Modifier</button>
-                                        <button type="button" class="btn btn-sm btn-teal-outline" (click)="confirm(r)">Confirmer</button>
-                                    }
-                                    @if (r.status !== 'CANCELLED') {
-                                        <button type="button" class="btn btn-sm" (click)="cancel(r)">Annuler</button>
-                                    }
-                                    @if (r.status !== 'CONFIRMED') {
-                                        <button type="button" class="btn btn-sm btn-danger" (click)="remove(r)">Supprimer</button>
-                                    }
-                                </div>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+      <div class="booking-grid">
+        @for (r of filteredItems; track r.id) {
+          <article class="reservation-card" [class.cancelled]="r.status === 'CANCELLED'">
+            <div class="reservation-photo">
+              <img [src]="roomImage(r.roomId)" [alt]="'Photo de la chambre ' + r.roomId"
+                (error)="onRoomImageError($event)" />
+              <span class="status-badge" [class.pending]="r.status === 'PENDING'"
+                [class.confirmed]="r.status === 'CONFIRMED'" [class.cancelled-badge]="r.status === 'CANCELLED'">
+                {{ label(r.status) }}
+              </span>
+              <span class="room-pill">Chambre {{ r.roomId }}</span>
+            </div>
+
+            <div class="reservation-body">
+              <div class="guest-heading">
+                <div>
+                  <h3>{{ r.guestName }}</h3>
+                  <p>Réservation #{{ r.id }}</p>
+                </div>
+              </div>
+
+              <div class="stay-dates">
+                <span aria-hidden="true">🗓️</span>
+                <time [attr.datetime]="r.checkIn">{{ r.checkIn }}</time>
+                <span class="date-arrow" aria-hidden="true">→</span>
+                <time [attr.datetime]="r.checkOut">{{ r.checkOut }}</time>
+              </div>
+
+              <div class="reservation-total">
+                <strong>{{ r.totalAmount == null ? '—' : (r.totalAmount | number:'1.0-2') }} DT</strong>
+                <span>total</span>
+              </div>
+
+              <div class="card-actions">
+                @if (r.status === 'PENDING') {
+                  <button type="button" class="btn btn-small" (click)="edit(r)">Modifier</button>
+                  <button type="button" class="btn btn-small btn-confirm" (click)="confirm(r)">Confirmer</button>
+                }
+                @if (r.status === 'PENDING' || r.status === 'CONFIRMED') {
+                  <button type="button" class="btn btn-small" (click)="cancel(r)">Annuler</button>
+                }
+                @if (r.status !== 'CONFIRMED') {
+                  <button type="button" class="btn btn-small btn-delete"
+                    [attr.aria-label]="'Supprimer la réservation ' + r.id" (click)="remove(r)">Supprimer</button>
+                }
+              </div>
+            </div>
+          </article>
+        }
+      </div>
     }
-</section>
+  </section>
+</div>
