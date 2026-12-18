@@ -4,10 +4,12 @@ import com.stayeasy.maintenance.client.AccommodationClient;
 import com.stayeasy.maintenance.dto.MaintenanceDetailsResponse;
 import com.stayeasy.maintenance.dto.MaintenanceRequest;
 import com.stayeasy.maintenance.dto.MaintenanceResponse;
+import com.stayeasy.maintenance.dto.MaintenanceStatsResponse;
 import com.stayeasy.maintenance.dto.MaintenanceUpdateRequest;
 import com.stayeasy.maintenance.dto.RoomDto;
 import com.stayeasy.maintenance.dto.RoomStatusRequest;
 import com.stayeasy.maintenance.entity.Maintenance;
+import com.stayeasy.maintenance.enums.MaintenancePriority;
 import com.stayeasy.maintenance.enums.MaintenanceStatus;
 import com.stayeasy.maintenance.enums.MaintenanceType;
 import com.stayeasy.maintenance.exception.BadGatewayException;
@@ -23,8 +25,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.OptionalDouble;
+import java.util.function.Function;
 
 /**
  * Logique métier des demandes de maintenance.
@@ -99,6 +106,28 @@ public class MaintenanceService {
 
     public List<MaintenanceResponse> findByType(MaintenanceType type) {
         return toResponses(repository.findByType(type));
+    }
+
+    /**
+     * Chiffres clés pour le tableau de bord du frontend : nombre de demandes par statut,
+     * par type et par priorité, chambres à resynchroniser, durée moyenne d'une intervention.
+     */
+    public MaintenanceStatsResponse getStats() {
+        List<Maintenance> all = repository.findAll();
+
+        // Durée moyenne (en minutes) entre le signalement et la fin, pour les demandes terminées
+        OptionalDouble average = all.stream()
+                .filter(m -> m.getCompletedAt() != null && m.getReportDate() != null)
+                .mapToLong(m -> Duration.between(m.getReportDate(), m.getCompletedAt()).toMinutes())
+                .average();
+
+        return new MaintenanceStatsResponse(
+                all.size(),
+                countBy(all, MaintenanceStatus.values(), Maintenance::getStatus),
+                countBy(all, MaintenanceType.values(), Maintenance::getType),
+                countBy(all, MaintenancePriority.values(), Maintenance::getPriority),
+                all.stream().filter(m -> Boolean.TRUE.equals(m.getRoomSyncPending())).count(),
+                average.isPresent() ? Math.round(average.getAsDouble()) : null);
     }
 
     // =====================================================================
@@ -279,5 +308,25 @@ public class MaintenanceService {
 
     private List<MaintenanceResponse> toResponses(List<Maintenance> list) {
         return list.stream().map(mapper::toResponse).toList();
+    }
+
+    /**
+     * Compte les demandes pour chaque valeur d'un enum, dans l'ordre de l'enum.
+     * Ex. countBy(liste, MaintenanceStatus.values(), Maintenance::getStatus)
+     *     -> { "PENDING": 3, "IN_PROGRESS": 1, "COMPLETED": 5, "CANCELLED": 0 }
+     */
+    private static <E extends Enum<E>> Map<String, Long> countBy(List<Maintenance> list, E[] values,
+                                                                 Function<Maintenance, E> field) {
+        Map<String, Long> counts = new LinkedHashMap<>();
+        for (E value : values) {
+            counts.put(value.name(), 0L);
+        }
+        for (Maintenance m : list) {
+            E value = field.apply(m);
+            if (value != null) {
+                counts.merge(value.name(), 1L, Long::sum);
+            }
+        }
+        return counts;
     }
 }

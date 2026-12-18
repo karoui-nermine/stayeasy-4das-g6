@@ -38,13 +38,15 @@ com.stayeasy.maintenance
 ├── MaintenanceApplication.java   point d'entrée (@SpringBootApplication, @EnableDiscoveryClient,
 │                                 @EnableFeignClients)
 ├── controller/   MaintenanceController     endpoints REST : reçoit la requête, appelle le Service
-├── service/      MaintenanceService        logique métier : règles, appels Feign, publication RabbitMQ
+├── service/      MaintenanceService        logique métier : règles, appels Feign, publication RabbitMQ,
+│                                           chiffres clés (getStats)
+│                 SystemStatusService       état de l'architecture pour le frontend (Eureka + Actuator)
 ├── repository/   MaintenanceRepository     accès MySQL (JpaRepository + findByStatus, findByType…)
 ├── entity/       Maintenance               la table "maintenance"
 ├── enums/        MaintenanceStatus, MaintenanceType, MaintenancePriority
 ├── dto/          MaintenanceRequest, MaintenanceUpdateRequest, MaintenanceResponse,
 │                 MaintenanceDetailsResponse, StatusRequest, AssignmentRequest,
-│                 RoomDto, RoomStatusRequest
+│                 RoomDto, RoomStatusRequest, MaintenanceStatsResponse, SystemStatusResponse
 ├── mapper/       MaintenanceMapper         conversion Entity <-> DTO
 ├── exception/    GlobalExceptionHandler + ResourceNotFound(404), BadRequest(400),
 │                 Conflict(409), BadGateway(502), ServiceUnavailable(503), ErrorResponse
@@ -178,6 +180,8 @@ Attention aux conflits de ports avec les outils installés sur le PC : arrêter 
 
 | # | Méthode | URL | Description | Corps JSON | Codes |
 |---|---|---|---|---|---|
+| 0a | GET | `/api/maintenances/stats` | Chiffres clés pour le tableau de bord : nombre par statut, type et priorité, chambres à resynchroniser, durée moyenne d'une intervention | — | 200 |
+| 0b | GET | `/api/maintenances/system` | État de l'architecture vu par Maintenance : instance qui répond (`maintenance:8083`), MySQL et RabbitMQ (Actuator), services inscrits dans Eureka (`DiscoveryClient`) | — | 200 |
 | 1 | POST | `/api/maintenances` | Créer une demande (Feign + événement `maintenance.created`) | `MaintenanceRequest` | 201, 400, 404, 503 |
 | 2 | GET | `/api/maintenances` | Lister (filtres optionnels `?status=` et `?type=`) | — | 200, 400 |
 | 3 | GET | `/api/maintenances/{id}` | Consulter par ID | — | 200, 404 |
@@ -410,6 +414,7 @@ Le microservice applique la démarche de chaque atelier. Ce qui est propre à un
 - [ ] Scénario 1 : 201 (chambre existante) / 404 (inexistante) / 503 (Accommodation arrêté) ; lignes `---> GET http://accommodation/...` dans la console
 - [ ] Scénario 2 : log « Evenement publie », notification « Intervention terminée », message en attente quand Notification est arrêté
 - [ ] Bonus : 2 instances dans Eureka et répartition Round Robin par la Gateway
+- [ ] Interface Angular http://localhost:4200/#maintenance : pastilles vertes, Kanban, panneau « Coulisses » (voir §14)
 - [ ] Savoir expliquer : couches, `${VAR:défaut}`, `ddl-auto=update`, `@FeignClient(name=...)`, `lb://`, exchange/queue/routing key, synchrone vs asynchrone, `healthcheck.enabled`
 
 ## 13. Modifications faites hors du microservice (à signaler à l'équipe)
@@ -423,5 +428,43 @@ Le microservice applique la démarche de chaque atelier. Ce qui est propre à un
 | `docker-compose.yml` | `api-gateway` : `"9000:9000"` | suit le nouveau port de la Gateway |
 | `Frontend/src/app/api.service.ts` | `http://localhost:9000` | le Frontend appelle la Gateway sur son nouveau port |
 | `README.md` (racine) | API Gateway : `http://localhost:9000` | idem |
+| `Frontend/src/app/maintenance/` (nouveau dossier) | page Maintenance complète (voir §14) | même organisation que la page Réservations (`Frontend/src/app/reservation/`) |
+| `Frontend/src/app/app.component.ts` | la rubrique « Maintenance » affiche `<app-maintenance>` ; la rubrique choisie est gardée dans l'URL (`#maintenance`) | brancher la page, comme `<app-reservations>` |
+| `Frontend/src/app/auth.service.ts` | si Keycloak (8180) ne répond pas, l'appli s'ouvre en « mode local » sans jeton | sans Docker, Keycloak ne tourne pas et la connexion obligatoire bloquait l'appli. Avec Docker, rien ne change |
 
 Sans `-Dgateway.security.enabled=false`, la sécurité de la Gateway fonctionne exactement comme avant.
+
+## 14. Interface Angular (page Maintenance)
+
+**Lancer** (backend déjà démarré, voir §5.1) :
+```powershell
+cd Frontend
+npm install
+npm start
+```
+`npm install` seulement la première fois. Puis ouvrir **http://localhost:4200/#maintenance**. Sans Docker, Keycloak ne tourne pas : l'appli s'ouvre en **mode local** (« Invité ») et appelle la Gateway sans jeton.
+
+**Règle d'architecture** : le frontend appelle **uniquement la Gateway** (`http://localhost:9000`), jamais un microservice directement. Même les chambres (`/api/rooms` → Accommodation) et les notifications (`/api/notifications` → Notification) passent par elle.
+
+**Ce que montre la page**
+
+| Zone | Contenu | Endpoints utilisés |
+|---|---|---|
+| En-tête | explication + **état de l'architecture** : 7 pastilles (Gateway, Eureka, Maintenance, MySQL, RabbitMQ, Accommodation, Notification) et liens vers Eureka, RabbitMQ, Swagger, Health | `GET /system` |
+| Chiffres clés | demandes par statut, temps moyen de réparation, urgences ouvertes, répartition par type | `GET /stats` |
+| Suivi des interventions | **Kanban** : une colonne par statut (4 cartes, puis « Afficher les autres ») ; recherche et filtres ; **glisser-déposer** une carte vers une autre colonne (le backend accepte ou répond 409) ; bouton « Fiche » pour le détail (Échap pour fermer) | `GET`, `PATCH /status`, `PATCH /complete` |
+| Signaler un problème | formulaire : chambre choisie dans la liste d'Accommodation (ou ID saisi, ex. 999 pour le 404), type, priorité ; encadré « ce qui va se passer » | `GET /api/rooms`, `POST` |
+| Fiche d'une demande | frise du cycle de vie, **chambre lue par OpenFeign**, affectation d'un technicien, actions (démarrer, terminer, modifier, annuler, supprimer), **boîte de réception** du client (service Notification) | `GET /{id}/details`, `PATCH /assign`, `PUT`, `DELETE`, `GET /api/notifications?userId=` |
+| **Coulisses** | schéma animé de l'architecture : à chaque action, les étapes s'allument dans l'ordre réel du code (Gateway → Eureka → Maintenance → MySQL / OpenFeign / RabbitMQ → Notification), l'étape en échec passe en rouge avec le message du backend, puis une **vérification** relit la chambre (EN_MAINTENANCE) ou attend la notification. À droite, le **journal HTTP** (méthode, URL, code, durée) | tous |
+| Guide | démo pas à pas (à cocher), scénario 1, scénario 2, cycle de vie, codes HTTP | — |
+
+**Fichiers** (`Frontend/src/app/maintenance/`)
+
+| Fichier | Rôle |
+|---|---|
+| `maintenance.models.ts` | types TypeScript (même JSON que les DTO Java) et libellés en français |
+| `maintenance.service.ts` | tous les appels HTTP vers la Gateway + journal des appels ; transforme les erreurs en messages clairs |
+| `maintenance-flow.ts` | décrit, pour chaque action, les étapes traversées (ce que fait `MaintenanceService.java`) et place l'erreur sur la bonne étape selon le code HTTP |
+| `flow-diagram.component.*` | le schéma animé « Coulisses » (cliquer sur un bloc explique son rôle et où il est dans le code) |
+| `maintenance.component.*` | la page : chiffres clés, Kanban, formulaires, fiche, guide |
+| `mt-icon.component.ts` | petites icônes SVG |

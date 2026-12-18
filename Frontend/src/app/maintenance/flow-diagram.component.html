@@ -1,0 +1,93 @@
+<!--
+  Panneau « Coulisses » : le schéma de l'architecture s'allume étape par étape
+  pour montrer le trajet de la dernière requête, puis la liste explique chaque étape.
+-->
+<div class="flow">
+  <div class="flow-head">
+    <div class="flow-title">
+      <span class="eyebrow"><i class="live-dot"></i> Coulisses · en direct</span>
+      <h3>{{ trace?.label ?? 'Le trajet d’une requête' }}</h3>
+      <p class="summary" [class.bad]="trace && trace.done && (trace.status === 0 || (trace.status ?? 0) >= 400)">
+        {{ trace?.summary ?? 'Faites une action dans la page : chaque étape s’allume ici, dans l’ordre réel du code.' }}
+      </p>
+    </div>
+    <div class="flow-meta" *ngIf="trace">
+      <code class="req">{{ trace.method }} {{ trace.path }}</code>
+      <span class="http-code" *ngIf="trace.status !== null"
+            [class.c2]="trace.status >= 200 && trace.status < 300"
+            [class.c4]="trace.status >= 400 && trace.status < 500"
+            [class.c5]="trace.status >= 500 || trace.status === 0">{{ trace.status === 0 ? 'aucune réponse' : trace.status }}</span>
+      <span class="ms" *ngIf="trace.ms !== null">{{ trace.ms }} ms</span>
+      <button type="button" class="replay" (click)="replay()" title="Rejouer l’animation">
+        <mt-icon name="refresh" [size]="14" /> Rejouer
+      </button>
+    </div>
+  </div>
+
+  <div class="stage" role="group" aria-label="Schéma de l’architecture StayEasy">
+    <svg viewBox="0 0 1000 290" preserveAspectRatio="none" aria-hidden="true">
+      <path *ngFor="let l of staticLinks" class="link" [attr.d]="l.d" />
+      <path *ngFor="let s of segments; trackBy: trackKey" [attr.class]="s.cls" [attr.d]="s.d" />
+    </svg>
+
+    <button type="button" *ngFor="let n of nodes" class="node {{ nodeState(n.id) }}"
+            [class.selected]="selectedNode?.id === n.id"
+            [style.left]="left(n.x)" [style.top]="top(n.y)" (click)="toggle(n)"
+            [attr.aria-label]="n.name + ' : cliquer pour savoir à quoi il sert'">
+      <span class="node-icon"><mt-icon [name]="n.icon" [size]="16" /></span>
+      <span class="node-text"><b>{{ n.name }}</b><small>{{ portOf(n) }}</small></span>
+      <i class="health {{ healthOf(n.id) }}"
+         [attr.title]="healthOf(n.id) === 'up' ? 'En ligne' : healthOf(n.id) === 'down' ? 'Hors ligne' : 'État inconnu'"></i>
+    </button>
+
+    <span *ngFor="let b of badges" class="badge state-{{ b.state }} kind-{{ b.kind }}"
+          [style.left]="b.x" [style.top]="b.y">{{ b.n }}</span>
+  </div>
+
+  <div class="legend">
+    <span><i class="sw kind-http"></i>HTTP</span>
+    <span><i class="sw kind-lookup"></i>Eureka (qui est où ?)</span>
+    <span><i class="sw kind-feign"></i>OpenFeign · synchrone</span>
+    <span><i class="sw kind-sql"></i>SQL · MySQL</span>
+    <span><i class="sw kind-amqp"></i>RabbitMQ · asynchrone</span>
+    <span class="legend-hint"><mt-icon name="pointer" [size]="13" /> Cliquez sur un bloc pour savoir à quoi il sert</span>
+  </div>
+
+  <div class="node-info" *ngIf="selectedNode as n">
+    <span class="node-icon big"><mt-icon [name]="n.icon" [size]="20" /></span>
+    <div>
+      <b>{{ n.name }} <small>{{ portOf(n) }}</small></b>
+      <p>{{ n.role }}</p>
+      <p class="where">Dans le code : <code>{{ n.code }}</code></p>
+    </div>
+    <button type="button" class="close" (click)="selectedNode = null" aria-label="Fermer"><mt-icon name="x" [size]="16" /></button>
+  </div>
+
+  <div class="flow-bottom">
+    <ol class="steps" *ngIf="trace; else noTrace">
+      <li *ngFor="let s of trace.steps.slice(0, shown); let i = index" class="step state-{{ s.state }}">
+        <span class="num">
+          <ng-container [ngSwitch]="s.state">
+            <mt-icon *ngSwitchCase="'ok'" name="check" [size]="13" [stroke]="2.6" />
+            <mt-icon *ngSwitchCase="'error'" name="x" [size]="13" [stroke]="2.6" />
+            <span *ngSwitchCase="'wait'" class="spinner"></span>
+            <ng-container *ngSwitchDefault>{{ i + 1 }}</ng-container>
+          </ng-container>
+        </span>
+        <div class="step-body">
+          <div class="step-title">
+            <span class="kind kind-{{ s.kind }}">{{ kindLabel[s.kind] }}</span>
+            <b>{{ i + 1 }}. {{ s.title }}</b>
+            <em *ngIf="s.state === 'skip'">non exécutée</em>
+          </div>
+          <p>{{ s.detail }}</p>
+          <p class="note" *ngIf="s.note">{{ s.note }}</p>
+        </div>
+      </li>
+    </ol>
+    <ng-template #noTrace>
+      <div class="steps-empty">Aucune requête pour l’instant.</div>
+    </ng-template>
+    <ng-content></ng-content>
+  </div>
+</div>

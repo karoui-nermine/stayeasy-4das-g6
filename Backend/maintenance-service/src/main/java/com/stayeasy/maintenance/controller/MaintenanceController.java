@@ -4,11 +4,14 @@ import com.stayeasy.maintenance.dto.AssignmentRequest;
 import com.stayeasy.maintenance.dto.MaintenanceDetailsResponse;
 import com.stayeasy.maintenance.dto.MaintenanceRequest;
 import com.stayeasy.maintenance.dto.MaintenanceResponse;
+import com.stayeasy.maintenance.dto.MaintenanceStatsResponse;
 import com.stayeasy.maintenance.dto.MaintenanceUpdateRequest;
 import com.stayeasy.maintenance.dto.StatusRequest;
+import com.stayeasy.maintenance.dto.SystemStatusResponse;
 import com.stayeasy.maintenance.enums.MaintenanceStatus;
 import com.stayeasy.maintenance.enums.MaintenanceType;
 import com.stayeasy.maintenance.service.MaintenanceService;
+import com.stayeasy.maintenance.service.SystemStatusService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -30,9 +33,28 @@ import java.util.List;
 public class MaintenanceController {
 
     private final MaintenanceService service;
+    private final SystemStatusService systemStatusService;
 
-    public MaintenanceController(MaintenanceService service) {
+    public MaintenanceController(MaintenanceService service, SystemStatusService systemStatusService) {
         this.service = service;
+        this.systemStatusService = systemStatusService;
+    }
+
+    // Remarque : "/stats" et "/system" sont des chemins fixes. Spring les choisit avant "/{id}",
+    // donc GET /api/maintenances/stats n'est pas pris pour la demande n° "stats".
+
+    @Operation(summary = "0a. Chiffres clés pour le tableau de bord (par statut, type, priorité)")
+    @ApiResponse(responseCode = "200", description = "Statistiques des demandes")
+    @GetMapping("/stats")
+    public MaintenanceStatsResponse stats() {
+        return service.getStats();
+    }
+
+    @Operation(summary = "0b. État de l'architecture vu par Maintenance (instance, MySQL, RabbitMQ, services Eureka)")
+    @ApiResponse(responseCode = "200", description = "État du système")
+    @GetMapping("/system")
+    public SystemStatusResponse system() {
+        return systemStatusService.getStatus();
     }
 
     @Operation(summary = "1. Créer une demande (vérifie la chambre via OpenFeign, publie maintenance.created)")
