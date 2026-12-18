@@ -3,10 +3,11 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MaintenanceService } from './maintenance.service';
 import { MtIconComponent } from './mt-icon.component';
+import { AuthService } from '../auth.service';
 import {
   ApiError, AppNotification, Maintenance, MaintenanceDetails, MaintenanceForm, MaintenancePriority,
   MaintenanceStats, MaintenanceStatus, MaintenanceType, PRIORITY_INFO, PRIORITY_ORDER, Room,
-  STATUS_INFO, STATUS_ORDER, TECHNICIANS, TYPE_INFO, TYPE_ORDER, canMoveTo
+  STATUS_INFO, STATUS_ORDER, TECHNICIANS, TYPE_INFO, TYPE_ORDER, canMoveTo, photo
 } from './maintenance.models';
 
 /** Les 2 pages de la rubrique (adresse : #maintenance et #maintenance/suivi). */
@@ -18,7 +19,26 @@ const PAGES: { id: View; icon: string; title: string; sub: string }[] = [
   { id: 'suivi', icon: 'wrench', title: 'Suivi des interventions', sub: 'Toutes les demandes, par statut' },
 ];
 
+/** Les 3 étapes d'une demande, illustrées par une photo (page Vue d'ensemble). */
+const STEPS = [
+  { photo: 'signaler', icon: 'bell', tone: 'amber', title: 'Le client signale',
+    text: 'Une panne dans sa chambre : la demande arrive « En attente » et la chambre passe en réparation.',
+    alt: 'Client touchant la tablette de la réception d’un hôtel' },
+  { photo: 'technicien', icon: 'wrench', tone: 'violet', title: 'Un technicien intervient',
+    text: 'Il est affecté à la demande puis démarre la réparation : la demande passe « En cours ».',
+    alt: 'Technicien tenant un outil devant un mur d’outils' },
+  { photo: 'notification', icon: 'check', tone: 'turq', title: 'Le client est prévenu',
+    text: 'Réparation terminée : la chambre redevient disponible et le client reçoit une notification.',
+    alt: 'Personne consultant son téléphone' },
+];
+
+/** Petit badge affiché sur chaque carte de chiffres clés. */
+const STATUS_BADGE: Record<MaintenanceStatus, string> = {
+  PENDING: 'À traiter', IN_PROGRESS: 'Sur place', COMPLETED: 'Réparées', CANCELLED: 'Clôturées',
+};
+
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
  * Rubrique « Maintenance » du frontend StayEasy, en 2 pages reliées par des boutons :
@@ -45,6 +65,11 @@ export class MaintenanceComponent implements OnInit {
   readonly priorityInfo = PRIORITY_INFO;
   readonly technicians = TECHNICIANS;
   readonly pages = PAGES;
+  readonly steps = STEPS;
+  readonly statusBadge = STATUS_BADGE;
+  readonly photo = photo;
+  /** Ex. « Vendredi 18 décembre 2026 » */
+  readonly today = capitalize(new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
 
   // Page affichée
   view: View = 'accueil';
@@ -92,7 +117,7 @@ export class MaintenanceComponent implements OnInit {
   toasts: Toast[] = [];
   private toastId = 1;
 
-  constructor(private api: MaintenanceService) {}
+  constructor(private api: MaintenanceService, public auth: AuthService) {}
 
   async ngOnInit(): Promise<void> {
     this.view = this.viewFromUrl();
@@ -411,11 +436,37 @@ export class MaintenanceComponent implements OnInit {
     return this.items.filter(m => m.priority === 'HIGH' && (m.status === 'PENDING' || m.status === 'IN_PROGRESS')).length;
   }
 
-  get typeBars(): { type: MaintenanceType; count: number; pct: number }[] {
-    const by = this.stats?.byType;
-    if (!by) return [];
-    const max = Math.max(1, ...TYPE_ORDER.map(t => by[t] ?? 0));
-    return TYPE_ORDER.map(t => ({ type: t, count: by[t] ?? 0, pct: ((by[t] ?? 0) / max) * 100 }));
+  /** Demandes en attente qui n'ont pas encore de technicien. */
+  get unassigned(): number {
+    return this.items.filter(m => m.status === 'PENDING' && !m.assignedTechnicianId).length;
+  }
+
+  /** Les 5 demandes modifiées le plus récemment (bloc « Activité récente »). */
+  get latest(): Maintenance[] {
+    return [...this.items]
+      .sort((a, b) => (b.updatedAt ?? b.reportDate).localeCompare(a.updatedAt ?? a.reportDate))
+      .slice(0, 5);
+  }
+
+  /** Part des demandes réparées, pour l'anneau de l'en-tête. */
+  get resolvedPct(): number {
+    const total = this.stats?.total ?? 0;
+    return total ? Math.round((this.count('COMPLETED') / total) * 100) : 0;
+  }
+
+  /** Longueur du trait de l'anneau (cercle de rayon 26 : périmètre ≈ 163,4). */
+  get ringDash(): string {
+    const full = 2 * Math.PI * 26;
+    return `${(this.resolvedPct / 100) * full} ${full}`;
+  }
+
+  typeCount(type: MaintenanceType): number { return this.stats?.byType?.[type] ?? 0; }
+
+  /** Clic sur une photo de type : ouvre le suivi filtré sur ce type. */
+  showType(type: MaintenanceType): void {
+    this.go('suivi');
+    this.clearFilters();
+    this.typeFilter = type;
   }
 
   get hasFilters(): boolean { return !!this.search || this.typeFilter !== 'ALL' || this.priorityFilter !== 'ALL'; }

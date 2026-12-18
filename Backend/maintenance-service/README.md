@@ -153,6 +153,7 @@ En local, ce qui est propre au PC (le mot de passe MySQL de XAMPP est vide) n'es
    $env:KC_BOOTSTRAP_ADMIN_USERNAME = 'admin'; $env:KC_BOOTSTRAP_ADMIN_PASSWORD = 'admin'
    bin\kc.bat start-dev --http-port=8180 --import-realm
    ```
+   Dans IntelliJ, la même chose sans fenêtre de commande : configuration **JAR Application** sur `lib\quarkus-run.jar` de Keycloak, *Program arguments* `start-dev --http-port=8180 --import-realm`, *JRE* = Java 21, variables d'environnement `KC_BOOTSTRAP_ADMIN_USERNAME=admin` et `KC_BOOTSTRAP_ADMIN_PASSWORD=admin`, et en *VM options* les options Java que `bin\kc.bat` passe à Java (dont `-Dkc.home.dir=<dossier de Keycloak>`).
 4. Vérifier http://localhost:8180/realms/stayeasy (console d'administration : http://localhost:8180, `admin` / `admin`). Comptes de démonstration du realm : `tech` / `tech` (EQUIPE_TECHNIQUE), `proprio` / `proprio` (PROPRIETAIRE), `voyageur` / `voyageur`.
 
 **Réglages donnés au lancement** (dans IntelliJ : *Run → Edit Configurations…*). Aucun fichier des autres services n'est modifié :
@@ -171,7 +172,7 @@ Valeur de `SPRING_APPLICATION_JSON` pour Accommodation (remplacer `accommodation
 ```
 `SPRING_APPLICATION_JSON` est prioritaire sur `application.properties` : les fichiers du projet gardent les valeurs de Docker.
 
-Sur le PC de démonstration, ces réglages sont enregistrés dans des configurations IntelliJ **hors du dépôt git** : `1 - Eureka`, `2 - Accommodation (local)`, `3 - Notification (local)`, `4 - Maintenance (local)`, `5 - Gateway (local)`, et **`StayEasy - tout lancer (local)`** qui lance les 5 d'un coup. Choisir celle-ci dans la liste en haut d'IntelliJ → ▶, attendre environ 1 minute, puis vérifier http://localhost:8761. Arrêter un service : carré rouge dans l'onglet *Run*.
+Sur le PC de démonstration, ces réglages sont enregistrés dans les configurations IntelliJ du poste (dossier `.idea` d'IntelliJ, **hors du dépôt git** : rien n'est poussé sur GitHub) : `0 - Keycloak (connexion)`, `1 - Eureka`, `2 - Accommodation (local)`, `3 - Notification (local)`, `4 - Maintenance (local)`, `5 - Gateway (local)`, `6 - Frontend (interface)` (`npm start` du dossier `Frontend`), et **`StayEasy - tout lancer (local)`** qui lance les 7 d'un coup. **D'abord XAMPP → Start sur MySQL**, puis choisir `StayEasy - tout lancer (local)` dans la liste en haut d'IntelliJ → ▶, attendre 1 à 2 minutes, puis vérifier http://localhost:8761 et http://localhost:4200/#maintenance. Arrêter un service : carré rouge dans l'onglet *Run* (ou *Services*).
 
 Pour une **2e instance** de Maintenance (atelier Eureka, montée en charge) : la configuration `4b - Maintenance instance 2 (local)` est une copie de `4 - Maintenance (local)` avec, dans *VM options*, `-Dserver.port=8093` (comme `-Dserver.port=8091` dans l'atelier). Voir §11.
 
@@ -454,7 +455,7 @@ cd Frontend
 npm install
 npm start
 ```
-`npm install` seulement la première fois. Puis ouvrir **http://localhost:4200/#maintenance** : l'appli redirige vers la **page de connexion Keycloak** (http://localhost:8180), se connecter avec `tech` / `tech`, puis on revient sur la rubrique Maintenance. Le nom de l'utilisateur connecté et le bouton **Déconnexion** sont en bas du menu. Si Keycloak est arrêté, l'appli s'ouvre quand même, sans connexion.
+`npm install` seulement la première fois. Dans IntelliJ : configuration `6 - Frontend (interface)` (déjà incluse dans `StayEasy - tout lancer (local)`). Puis ouvrir **http://localhost:4200/#maintenance** : l'appli redirige vers la **page de connexion Keycloak** (http://localhost:8180), se connecter avec `tech` / `tech`, puis on revient sur la rubrique Maintenance. Le nom de l'utilisateur connecté et le bouton **Déconnexion** sont en bas du menu. Si Keycloak est arrêté, l'appli s'ouvre quand même, sans connexion.
 
 **Règle d'architecture** : le frontend appelle **uniquement la Gateway** (`http://localhost:9000`), jamais un microservice directement ; chaque requête porte le jeton Keycloak (`Authorization: Bearer ...`, ajouté par `auth.interceptor.ts`).
 

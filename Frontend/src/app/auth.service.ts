@@ -11,7 +11,7 @@ export class AuthService {
   initialized = false;
   /**
    * Mode secours : si Keycloak (port 8180) ne répond pas, l'appli s'ouvre quand même, sans jeton.
-   * Quand Keycloak est lancé (sans Docker via LANCER-StayEasy, ou avec Docker),
+   * Quand Keycloak est lancé (sans Docker depuis IntelliJ, ou avec Docker),
    * la connexion est obligatoire : page de connexion Keycloak, puis retour sur l'appli.
    */
   localMode = false;

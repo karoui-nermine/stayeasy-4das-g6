@@ -88,12 +88,15 @@ export interface ApiError {
 
 export const STATUS_ORDER: MaintenanceStatus[] = ['PENDING', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED'];
 
-export const STATUS_INFO: Record<MaintenanceStatus, { label: string; hint: string; tone: string }> = {
-  PENDING: { label: 'En attente', hint: 'Signalée, personne n’intervient encore', tone: 'amber' },
-  IN_PROGRESS: { label: 'En cours', hint: 'Un technicien est sur place', tone: 'violet' },
-  COMPLETED: { label: 'Terminée', hint: 'Réparée : la chambre est de nouveau disponible', tone: 'turq' },
-  CANCELLED: { label: 'Annulée', hint: 'Abandonnée : la chambre est libérée', tone: 'grey' },
+export const STATUS_INFO: Record<MaintenanceStatus, { label: string; hint: string; tone: string; icon: string }> = {
+  PENDING: { label: 'En attente', hint: 'Signalée, personne n’intervient encore', tone: 'amber', icon: 'clock' },
+  IN_PROGRESS: { label: 'En cours', hint: 'Un technicien est sur place', tone: 'violet', icon: 'wrench' },
+  COMPLETED: { label: 'Terminée', hint: 'Réparée : la chambre est de nouveau disponible', tone: 'turq', icon: 'check' },
+  CANCELLED: { label: 'Annulée', hint: 'Abandonnée : la chambre est libérée', tone: 'grey', icon: 'stop' },
 };
+
+/** Photo d'illustration (dossier src/assets/maintenance, crédits dans CREDITS.md). */
+export const photo = (name: string): string => `assets/maintenance/${name}.jpg`;
 
 /** Changements de statut autorisés (on avance toujours, jamais de retour en arrière). */
 export function canMoveTo(from: MaintenanceStatus, to: MaintenanceStatus): boolean {
@@ -106,13 +109,13 @@ export function canMoveTo(from: MaintenanceStatus, to: MaintenanceStatus): boole
 
 export const TYPE_ORDER: MaintenanceType[] = ['PLOMBERIE', 'ELECTRICITE', 'CLIMATISATION', 'CHAUFFAGE', 'SERRURERIE', 'AUTRE'];
 
-export const TYPE_INFO: Record<MaintenanceType, { label: string; icon: string; example: string }> = {
-  PLOMBERIE: { label: 'Plomberie', icon: 'drop', example: 'Fuite d’eau, WC bouché' },
-  ELECTRICITE: { label: 'Électricité', icon: 'bolt', example: 'Prise, lumière, disjoncteur' },
-  CLIMATISATION: { label: 'Climatisation', icon: 'snow', example: 'Climatiseur en panne' },
-  CHAUFFAGE: { label: 'Chauffage', icon: 'flame', example: 'Radiateur, chauffe-eau' },
-  SERRURERIE: { label: 'Serrurerie', icon: 'key', example: 'Serrure, clé, porte' },
-  AUTRE: { label: 'Autre', icon: 'dots', example: 'Tout le reste' },
+export const TYPE_INFO: Record<MaintenanceType, { label: string; icon: string; example: string; photo: string }> = {
+  PLOMBERIE: { label: 'Plomberie', icon: 'drop', example: 'Fuite d’eau, WC bouché', photo: photo('plomberie') },
+  ELECTRICITE: { label: 'Électricité', icon: 'bolt', example: 'Prise, lumière, disjoncteur', photo: photo('electricite') },
+  CLIMATISATION: { label: 'Climatisation', icon: 'snow', example: 'Climatiseur en panne', photo: photo('climatisation') },
+  CHAUFFAGE: { label: 'Chauffage', icon: 'flame', example: 'Radiateur, chauffe-eau', photo: photo('chauffage') },
+  SERRURERIE: { label: 'Serrurerie', icon: 'key', example: 'Serrure, clé, porte', photo: photo('serrurerie') },
+  AUTRE: { label: 'Autre', icon: 'dots', example: 'Tout le reste', photo: photo('autre') },
 };
 
 export const PRIORITY_ORDER: MaintenancePriority[] = ['LOW', 'MEDIUM', 'HIGH'];
