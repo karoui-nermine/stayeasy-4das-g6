@@ -1,80 +1,76 @@
 <!-- =====================================================================
-     PAGE MAINTENANCE
-     1. En-tête + état des services   2. Chiffres clés   3. Tableau Kanban
-     4. Coulisses (trajet des requêtes) + journal HTTP   5. Guide
-     + fenêtres latérales : signalement, fiche détaillée
+     RUBRIQUE MAINTENANCE : 2 pages reliées par des boutons
+     1. Vue d'ensemble          (#maintenance)       : présentation + chiffres clés
+     2. Suivi des interventions (#maintenance/suivi) : tableau par statut
+     + fenêtres latérales (signalement, fiche détaillée) et messages
      ===================================================================== -->
 <div class="mt">
 
-  <!-- ============================== 1. EN-TÊTE ============================== -->
-  <section class="hero">
-    <div class="hero-copy">
-      <span class="eyebrow"><mt-icon name="wrench" [size]="14" /> Microservice Maintenance · StayEasy</span>
-      <h1>Chaque panne, suivie<br><span class="grad">de bout en bout.</span></h1>
-      <p>
-        Un client signale un problème dans sa chambre, un technicien intervient, le client est prévenu.
-        Chaque clic traverse la <b>Gateway</b>, interroge <b>Eureka</b>, vérifie la chambre par <b>OpenFeign</b>
-        et publie un événement <b>RabbitMQ</b> : le panneau <a (click)="scrollTo('coulisses')">Coulisses</a> vous montre tout.
-      </p>
-      <div class="hero-actions">
-        <button type="button" class="btn primary" (click)="openCreate()"><mt-icon name="plus" [size]="16" /> Signaler un problème</button>
-        <button type="button" class="btn glass" (click)="scrollTo('guide')"><mt-icon name="book" [size]="16" /> Comprendre en 2 minutes</button>
-        <button type="button" class="btn glass icon-only" (click)="refresh(true)" [disabled]="loading" title="Actualiser">
-          <mt-icon name="refresh" [size]="16" [class.spin]="loading" />
-        </button>
-      </div>
-    </div>
+  <!-- ============================== NAVIGATION ============================== -->
+  <nav class="pages" aria-label="Pages de la rubrique Maintenance">
+    <button type="button" *ngFor="let p of pages" class="page-btn" [class.active]="view === p.id"
+            [attr.aria-current]="view === p.id ? 'page' : null" (click)="go(p.id)">
+      <span class="page-ic"><mt-icon [name]="p.icon" [size]="19" /></span>
+      <span class="page-txt"><b>{{ p.title }}</b><small>{{ p.sub }}</small></span>
+      <span class="page-count" *ngIf="p.id === 'suivi' && openCount" title="Demandes à traiter">{{ openCount }}</span>
+    </button>
+  </nav>
 
-    <aside class="hero-status" aria-label="État des services">
-      <div class="status-head">
-        <b>État de l’architecture</b>
-        <small *ngIf="system">vu par <code>{{ system.servedBy }}</code></small>
-      </div>
-      <ul class="services">
-        <li [class]="health.gateway === false ? 'down' : health.gateway ? 'up' : ''">
-          <i></i><span>API Gateway</span><code>:9000</code></li>
-        <li [class]="system ? (health.eureka ? 'up' : 'down') : ''">
-          <i></i><span>Eureka</span><code>:8761</code></li>
-        <li [class]="health.maintenance === false ? 'down' : health.maintenance ? 'up' : ''">
-          <i></i><span>Maintenance</span><code>{{ eurekaInstances('maintenance') || ':8083' }}</code></li>
-        <li [class]="system ? (health.mysql ? 'up' : 'down') : ''">
-          <i></i><span>MySQL</span><code>{{ system?.database ?? '?' }}</code></li>
-        <li [class]="system ? (health.rabbitmq ? 'up' : 'down') : ''">
-          <i></i><span>RabbitMQ</span><code>{{ system?.rabbitmq ?? '?' }}</code></li>
-        <li [class]="system ? (health.accommodation ? 'up' : 'down') : ''">
-          <i></i><span>Accommodation</span><code>{{ eurekaInstances('accommodation') || 'absent' }}</code></li>
-        <li [class]="system ? (health.notification ? 'up' : 'down') : ''">
-          <i></i><span>Notification</span><code>{{ eurekaInstances('notification') || 'absent' }}</code></li>
-      </ul>
-      <p class="status-note" *ngIf="systemError">{{ systemError.message }}</p>
-      <p class="status-note ok" *ngIf="system">Pastilles calculées à partir du registre <b>Eureka</b> et de <b>/actuator/health</b>.</p>
-      <div class="tools">
-        <a href="http://localhost:8761" target="_blank" rel="noopener">Eureka <mt-icon name="external" [size]="12" /></a>
-        <a href="http://localhost:15672" target="_blank" rel="noopener">RabbitMQ <mt-icon name="external" [size]="12" /></a>
-        <a href="http://localhost:8083/swagger-ui/index.html" target="_blank" rel="noopener">Swagger <mt-icon name="external" [size]="12" /></a>
-        <a href="http://localhost:8083/actuator/health" target="_blank" rel="noopener">Health <mt-icon name="external" [size]="12" /></a>
-      </div>
-    </aside>
-  </section>
-
-  <!-- Gros problème de chargement : on explique quoi faire -->
+  <!-- Problème de chargement -->
   <section class="alert" *ngIf="loadError">
     <mt-icon name="alert" [size]="22" />
     <div>
-      <b>Impossible de charger les demandes ({{ loadError.status || 'pas de réponse' }}).</b>
+      <b>Impossible de charger les demandes.</b>
       <p>{{ loadError.message }}</p>
-      <p class="hint">Lancez <code>LANCER-StayEasy.bat</code> (MySQL doit être démarré dans XAMPP), attendez « Tout est prêt », puis cliquez sur Actualiser.</p>
     </div>
-    <button type="button" class="btn small" (click)="refresh(true)">Réessayer</button>
+    <button type="button" class="btn small" (click)="refresh()">Réessayer</button>
   </section>
 
-  <!-- ============================== 2. CHIFFRES CLÉS ============================== -->
+  <!-- ======================================================================
+       PAGE 1 · VUE D'ENSEMBLE
+       ====================================================================== -->
+  <ng-container *ngIf="view === 'accueil'">
+  <section class="hero">
+    <div class="hero-copy">
+      <span class="eyebrow"><mt-icon name="layers" [size]="14" /> Maintenance · Vue d’ensemble</span>
+      <h1>Chaque panne, suivie<br><span class="grad">de bout en bout.</span></h1>
+      <p>
+        L’espace du personnel de l’hôtel : <b>signaler une panne</b>, <b>affecter un technicien</b>
+        et <b>suivre la réparation</b> jusqu’à ce que la chambre soit de nouveau prête.
+      </p>
+      <div class="hero-actions">
+        <button type="button" class="btn primary" (click)="openCreate()"><mt-icon name="plus" [size]="16" /> Signaler un problème</button>
+        <button type="button" class="btn glass" (click)="go('suivi')"><mt-icon name="wrench" [size]="16" /> Suivi des interventions <mt-icon name="arrow" [size]="15" /></button>
+      </div>
+    </div>
+
+    <aside class="hero-how" aria-label="Comment ça marche">
+      <b class="how-title">Comment ça marche</b>
+      <ol class="how">
+        <li><span class="how-ic"><mt-icon name="bell" [size]="16" /></span>
+          <div><b>Le client signale</b><small>Une panne dans sa chambre → demande « En attente »</small></div></li>
+        <li><span class="how-ic"><mt-icon name="wrench" [size]="16" /></span>
+          <div><b>Un technicien intervient</b><small>Affecté puis démarré → « En cours »</small></div></li>
+        <li><span class="how-ic"><mt-icon name="check" [size]="16" /></span>
+          <div><b>Le client est prévenu</b><small>Réparation terminée → il reçoit une notification</small></div></li>
+      </ol>
+      <button type="button" class="suivi-pill" [class.warn]="urgentOpen" (click)="go('suivi')">
+        <i></i>
+        <span><b>{{ openCount }}</b> demande(s) à traiter<ng-container *ngIf="urgentOpen"> · <b>{{ urgentOpen }}</b> urgente(s)</ng-container></span>
+        <mt-icon name="arrow" [size]="14" />
+      </button>
+    </aside>
+  </section>
+
+  <!-- Chiffres clés : un clic sur un statut ouvre le suivi -->
   <section class="bento" aria-label="Chiffres clés">
-    <article class="kpi tone-{{ statusInfo[s].tone }}" *ngFor="let s of statusOrder">
+    <button type="button" class="kpi kpi-link tone-{{ statusInfo[s].tone }}" *ngFor="let s of statusOrder" (click)="go('suivi')"
+            [attr.title]="'Voir les demandes « ' + statusInfo[s].label + ' » dans le suivi'">
       <span class="kpi-label"><i class="dot"></i>{{ statusInfo[s].label }}</span>
       <strong>{{ count(s) }}</strong>
       <small>{{ statusInfo[s].hint }}</small>
-    </article>
+      <span class="kpi-go">Voir <mt-icon name="arrow" [size]="13" /></span>
+    </button>
     <article class="kpi feature">
       <span class="kpi-label"><mt-icon name="clock" [size]="14" /> Temps moyen de réparation</span>
       <strong>{{ duration(stats?.averageResolutionMinutes) }}</strong>
@@ -95,20 +91,45 @@
         </li>
       </ul>
     </article>
-    <article class="kpi sync" *ngIf="stats?.roomsToSync">
-      <span class="kpi-label"><mt-icon name="refresh" [size]="14" /> Chambres à resynchroniser</span>
-      <strong>{{ stats?.roomsToSync }}</strong>
-      <small>Accommodation était injoignable lors d’un changement de statut (roomSyncPending = true)</small>
-    </article>
   </section>
 
-  <!-- ============================== 3. TABLEAU KANBAN ============================== -->
+  <!-- Le gros bouton qui mène au suivi -->
+  <nav class="next-row" aria-label="Page suivante">
+    <button type="button" class="next-card" (click)="go('suivi')">
+      <span class="next-ic"><mt-icon name="wrench" [size]="20" /></span>
+      <span><small>Page suivante</small><b>Suivi des interventions : affecter, démarrer, terminer</b></span>
+      <mt-icon name="arrow" [size]="18" />
+    </button>
+  </nav>
+  </ng-container>
+
+  <!-- ======================================================================
+       PAGE 2 · SUIVI DES INTERVENTIONS
+       ====================================================================== -->
+  <ng-container *ngIf="view === 'suivi'">
+  <section class="suivi-head">
+    <button type="button" class="back-btn" (click)="go('accueil')"><mt-icon name="back" [size]="16" /> Vue d’ensemble</button>
+    <div class="suivi-title">
+      <div>
+        <span class="eyebrow"><mt-icon name="wrench" [size]="14" /> Maintenance · Suivi</span>
+        <h1>Suivi des interventions</h1>
+        <p>Une colonne par statut. <b>Glissez une carte</b> vers une autre colonne pour faire avancer la demande,
+          ou ouvrez sa <b>fiche</b> pour tout voir.</p>
+      </div>
+      <div class="suivi-actions">
+        <button type="button" class="btn primary" (click)="openCreate()"><mt-icon name="plus" [size]="16" /> Signaler un problème</button>
+        <button type="button" class="btn ghost icon-only" (click)="refresh()" [disabled]="loading" title="Actualiser">
+          <mt-icon name="refresh" [size]="16" [class.spin]="loading" />
+        </button>
+      </div>
+    </div>
+  </section>
+
   <section class="board-wrap">
     <div class="section-head">
-      <div>
-        <h2>Suivi des interventions</h2>
-        <p>Une colonne par statut. <b>Glissez une carte</b> vers une autre colonne : le backend accepte ou refuse selon le cycle de vie.</p>
-      </div>
+      <ul class="legend" aria-label="Chiffres du suivi">
+        <li *ngFor="let s of statusOrder" class="tone-{{ statusInfo[s].tone }}"><i class="dot"></i>{{ statusInfo[s].label }} <b>{{ count(s) }}</b></li>
+      </ul>
       <div class="filters">
         <label class="search">
           <mt-icon name="search" [size]="15" />
@@ -133,10 +154,9 @@
         <header class="col-head">
           <span class="col-title"><i class="dot"></i>{{ statusInfo[s].label }}</span>
           <span class="col-count">{{ column(s).length }}</span>
-          <code class="col-code">{{ s }}</code>
         </header>
         <div class="drop-msg" *ngIf="dragged && dragged.status !== s">
-          {{ dropHint(s) === 'drop-ok' ? 'Déposer ici : transition autorisée' : 'Interdit par le cycle de vie : le backend répondra 409' }}
+          {{ dropMessage(s) }}
         </div>
 
         <article class="card prio-{{ m.priority }}" *ngFor="let m of visible(s); trackBy: trackById"
@@ -145,7 +165,7 @@
           <div class="card-top">
             <span class="type-ic" [attr.title]="typeInfo[m.type].label"><mt-icon [name]="typeInfo[m.type].icon" [size]="16" /></span>
             <span class="card-id">#{{ m.id }}</span>
-            <span class="room" [attr.title]="roomLabel(m.roomId) + ' (id ' + m.roomId + ')'"><mt-icon name="bed" [size]="13" /> {{ roomShort(m.roomId) }}</span>
+            <span class="room" [attr.title]="roomLabel(m.roomId)"><mt-icon name="bed" [size]="13" /> {{ roomShort(m.roomId) }}</span>
             <span class="prio" [attr.title]="'Priorité ' + priorityInfo[m.priority].label">{{ priorityInfo[m.priority].label }}</span>
           </div>
           <h3>{{ m.title }}</h3>
@@ -156,12 +176,12 @@
             <ng-template #noTech><span class="no-tech">Aucun technicien</span></ng-template>
             <span class="when" [attr.title]="fullDate(m.reportDate)"><mt-icon name="clock" [size]="13" /> {{ ago(m.reportDate) }}</span>
           </div>
-          <div class="sync-warn" *ngIf="m.roomSyncPending"><mt-icon name="alert" [size]="13" /> Chambre non synchronisée avec Accommodation</div>
 
           <div class="card-actions" (click)="$event.stopPropagation()">
             <ng-container [ngSwitch]="m.status">
               <ng-container *ngSwitchCase="'PENDING'">
-                <button type="button" class="btn small primary" *ngIf="!m.assignedTechnicianId" (click)="openDetails(m, true)">
+                <button type="button" class="btn small primary" *ngIf="!m.assignedTechnicianId" (click)="toggleAssign(m)"
+                        [class.open]="assigning === m.id" [attr.aria-expanded]="assigning === m.id" title="Choisir le technicien qui va réparer">
                   <mt-icon name="user" [size]="14" /> Affecter</button>
                 <button type="button" class="btn small primary" *ngIf="m.assignedTechnicianId" (click)="start(m)" [disabled]="busy.has(m.id)">
                   <mt-icon name="play" [size]="14" /> Démarrer</button>
@@ -171,7 +191,17 @@
               <span *ngSwitchCase="'COMPLETED'" class="closed-note">Réparée {{ ago(m.completedAt) }}</span>
               <span *ngSwitchCase="'CANCELLED'" class="closed-note">Clôturée</span>
             </ng-container>
-            <button type="button" class="btn small ghost" (click)="openDetails(m)" title="Ouvrir la fiche">Fiche <mt-icon name="arrow" [size]="13" /></button>
+            <button type="button" class="btn small ghost" (click)="openDetails(m)"
+                    title="Tout le détail : chambre, étapes, modifier, annuler, supprimer, notifications">Fiche <mt-icon name="arrow" [size]="13" /></button>
+          </div>
+
+          <!-- « Affecter » : choix du technicien directement dans la carte (un clic = affecté) -->
+          <div class="assign-pop" *ngIf="assigning === m.id" (click)="$event.stopPropagation()">
+            <small>Qui va réparer ?</small>
+            <button type="button" class="tech-mini" *ngFor="let t of technicians" (click)="$event.stopPropagation(); quickAssign(m, t.id)" [disabled]="busy.has(m.id)">
+              <span class="avatar">{{ t.name.charAt(0) }}</span>
+              <b>{{ t.name }}</b><small>{{ t.job }}</small>
+            </button>
           </div>
         </article>
 
@@ -189,154 +219,20 @@
     </div>
   </section>
 
-  <!-- ============================== 4. COULISSES ============================== -->
-  <section id="coulisses" class="backstage">
-    <mt-flow [trace]="trace" [health]="health" [instance]="system?.servedBy ?? ''">
-      <!-- Journal des appels HTTP (projeté à droite de la liste des étapes) -->
-      <div class="journal">
-        <div class="journal-head">
-          <span><mt-icon name="terminal" [size]="15" /> Journal HTTP</span>
-          <small>{{ api.calls.length }} appel(s) · tous via :9000</small>
-        </div>
-        <ol>
-          <li *ngFor="let c of api.calls; trackBy: trackById" [class.err]="c.status !== null && (c.status === 0 || c.status >= 400)">
-            <time>{{ c.at | date:'HH:mm:ss' }}</time>
-            <b class="m m-{{ c.method }}">{{ c.method }}</b>
-            <span class="p" [attr.title]="api.url(c.path)">{{ c.path }}</span>
-            <span class="s" *ngIf="c.status !== null; else pending">{{ c.status === 0 ? '—' : c.status }}</span>
-            <ng-template #pending><span class="s wait">…</span></ng-template>
-            <span class="t">{{ c.ms !== null ? c.ms + ' ms' : '' }}</span>
-          </li>
-          <li class="empty" *ngIf="!api.calls.length">Aucun appel pour l’instant.</li>
-        </ol>
-      </div>
-    </mt-flow>
-  </section>
-
-  <!-- ============================== 5. GUIDE ============================== -->
-  <section id="guide" class="guide">
-    <div class="section-head">
-      <div>
-        <h2>Comprendre le microservice</h2>
-        <p>Tout ce qu’il faut pour expliquer (et démontrer) le projet.</p>
-      </div>
-    </div>
-    <div class="tabs" role="tablist">
-      <button type="button" role="tab" [class.active]="guideTab === 'demo'" (click)="guideTab = 'demo'"><mt-icon name="sparkle" [size]="15" /> Démo pas à pas</button>
-      <button type="button" role="tab" [class.active]="guideTab === 'feign'" (click)="guideTab = 'feign'"><mt-icon name="route" [size]="15" /> Scénario 1 · OpenFeign</button>
-      <button type="button" role="tab" [class.active]="guideTab === 'rabbit'" (click)="guideTab = 'rabbit'"><mt-icon name="mail" [size]="15" /> Scénario 2 · RabbitMQ</button>
-      <button type="button" role="tab" [class.active]="guideTab === 'cycle'" (click)="guideTab = 'cycle'"><mt-icon name="refresh" [size]="15" /> Cycle de vie</button>
-      <button type="button" role="tab" [class.active]="guideTab === 'codes'" (click)="guideTab = 'codes'"><mt-icon name="info" [size]="15" /> Codes HTTP</button>
-    </div>
-
-    <!-- Démo -->
-    <div class="tab-panel" *ngIf="guideTab === 'demo'">
-      <p class="lead">Cochez au fur et à mesure. Chaque étape se voit dans les <a (click)="scrollTo('coulisses')">Coulisses</a>.</p>
-      <ol class="demo">
-        <li *ngFor="let d of demoSteps; let i = index" [class.done]="demoDone.has(i)" (click)="toggleDemo(i)">
-          <span class="check"><mt-icon *ngIf="demoDone.has(i)" name="check" [size]="14" [stroke]="2.8" /><ng-container *ngIf="!demoDone.has(i)">{{ i + 1 }}</ng-container></span>
-          <div><b>{{ d.t }}</b><p>{{ d.x }}</p></div>
-        </li>
-      </ol>
-    </div>
-
-    <!-- OpenFeign -->
-    <div class="tab-panel split" *ngIf="guideTab === 'feign'">
-      <div>
-        <h3>Communication <em>synchrone</em> : on attend la réponse</h3>
-        <p>Avant d’enregistrer une demande, Maintenance demande à Accommodation : <b>« la chambre existe-t-elle ? »</b>
-          Tant qu’Accommodation n’a pas répondu, Maintenance attend. OpenFeign écrit l’appel HTTP à notre place :
-          on déclare seulement une <b>interface</b>.</p>
-        <ul class="facts">
-          <li><b>200</b> la chambre existe → on enregistre, puis la chambre passe <code>EN_MAINTENANCE</code>.</li>
-          <li><b>404</b> chambre inconnue → <code>FeignException.NotFound</code> → demande refusée.</li>
-          <li><b>503</b> Accommodation arrêté (ou absent d’Eureka) → on répond vite au lieu de bloquer.</li>
-          <li><b>502</b> réponse illisible (<code>DecodeException</code>).</li>
-        </ul>
-        <p class="where">Fichiers : <code>client/AccommodationClient.java</code>, <code>service/MaintenanceService.java</code> (méthode <code>fetchRoom</code>), <code>&#64;EnableFeignClients</code> dans <code>MaintenanceApplication.java</code>.</p>
-      </div>
-      <pre class="code"><span class="c">// Le nom "accommodation" est cherché dans Eureka</span>
-<span class="a">&#64;FeignClient</span>(name = <span class="s">"accommodation"</span>)
-<span class="k">public interface</span> AccommodationClient &#123;
-
-  <span class="a">&#64;GetMapping</span>(<span class="s">"/api/rooms/&#123;id&#125;"</span>)
-  RoomDto getRoom(<span class="a">&#64;PathVariable</span>(<span class="s">"id"</span>) Long id);
-
-  <span class="a">&#64;PutMapping</span>(<span class="s">"/api/rooms/&#123;id&#125;/status"</span>)
-  RoomDto updateRoomStatus(<span class="a">&#64;PathVariable</span>(<span class="s">"id"</span>) Long id,
-                           <span class="a">&#64;RequestBody</span> RoomStatusRequest body);
-&#125;</pre>
-    </div>
-
-    <!-- RabbitMQ -->
-    <div class="tab-panel split" *ngIf="guideTab === 'rabbit'">
-      <div>
-        <h3>Communication <em>asynchrone</em> : on dépose et on continue</h3>
-        <p>Quand une intervention est terminée, Maintenance <b>publie un événement</b> sur l’exchange
-          <code>stayeasy.events</code> avec la clé <code>maintenance.completed</code>, puis répond tout de suite.
-          RabbitMQ range le message dans <code>notification.queue</code> ; Notification le consomme quand il peut.</p>
-        <ul class="facts">
-          <li><b>Découplage</b> : si Notification est arrêté, Maintenance fonctionne quand même ; le message attend dans la file.</li>
-          <li><b>maintenance.created</b> est aussi publié, mais aucune file ne l’écoute : RabbitMQ l’affiche en « Unroutable ». C’est normal.</li>
-          <li>Le message voyage en <b>JSON</b> (<code>Jackson2JsonMessageConverter</code>).</li>
-        </ul>
-        <p class="where">Fichiers : <code>producer/MaintenanceProducer.java</code>, <code>producer/MaintenanceEvent.java</code>, <code>config/RabbitMQConfig.java</code>.</p>
-      </div>
-      <pre class="code"><span class="c">// Maintenance (producteur)</span>
-rabbitTemplate.convertAndSend(
-    <span class="s">"stayeasy.events"</span>,        <span class="c">// exchange (topic)</span>
-    <span class="s">"maintenance.completed"</span>,  <span class="c">// routing key</span>
-    event);                    <span class="c">// converti en JSON</span>
-
-<span class="c">// Notification (consommateur, service de l’équipe)</span>
-<span class="c">// notification.queue est liée à "maintenance.completed"</span>
-<span class="a">&#64;RabbitListener</span>(queues = <span class="s">"notification.queue"</span>)</pre>
-    </div>
-
-    <!-- Cycle de vie -->
-    <div class="tab-panel" *ngIf="guideTab === 'cycle'">
-      <div class="lifecycle">
-        <div class="lc-state tone-amber"><b>PENDING</b><small>En attente</small></div>
-        <div class="lc-arrow"><span>technicien affecté<br><code>PATCH /status</code></span></div>
-        <div class="lc-state tone-violet"><b>IN_PROGRESS</b><small>En cours</small></div>
-        <div class="lc-arrow"><span>réparé<br><code>PATCH /complete</code></span></div>
-        <div class="lc-state tone-turq"><b>COMPLETED</b><small>Terminée</small></div>
-        <div class="lc-cancel">
-          <div class="lc-branch">depuis PENDING ou IN_PROGRESS</div>
-          <div class="lc-state tone-grey"><b>CANCELLED</b><small>Annulée</small></div>
-        </div>
-      </div>
-      <ul class="facts cols">
-        <li>On <b>avance toujours</b> : impossible de revenir en arrière → <b>409</b>.</li>
-        <li>Démarrer exige un <b>technicien affecté</b> → sinon <b>409</b>.</li>
-        <li>COMPLETED et CANCELLED sont <b>clôturés</b> : plus de modification.</li>
-        <li>Création → chambre <code>EN_MAINTENANCE</code> ; fin ou annulation → <code>DISPONIBLE</code>.</li>
-      </ul>
-      <p class="where">Fichier : <code>enums/MaintenanceStatus.java</code> (méthodes <code>canMoveTo</code> et <code>isClosed</code>). Le frontend utilise la même règle pour colorer les colonnes pendant le glisser-déposer.</p>
-    </div>
-
-    <!-- Codes HTTP -->
-    <div class="tab-panel" *ngIf="guideTab === 'codes'">
-      <table class="codes">
-        <thead><tr><th>Code</th><th>Signification</th><th>Quand Maintenance le renvoie</th></tr></thead>
-        <tbody>
-          <tr *ngFor="let c of httpCodes">
-            <td><span class="code-chip" [class.c2]="c.code < 300" [class.c4]="c.code >= 400 && c.code < 500" [class.c5]="c.code >= 500">{{ c.code }}</span></td>
-            <td><b>{{ c.label }}</b></td>
-            <td>{{ c.when }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <p class="where">Les erreurs sont formatées par <code>exception/GlobalExceptionHandler.java</code> : <code>&#123; timestamp, status, error, message &#125;</code>.</p>
-    </div>
-  </section>
+  <nav class="next-row" aria-label="Page précédente">
+    <button type="button" class="next-card back" (click)="go('accueil')">
+      <mt-icon name="back" [size]="18" />
+      <span><small>Page précédente</small><b>Revenir à la vue d’ensemble</b></span>
+    </button>
+  </nav>
+  </ng-container>
 
   <!-- ============================== FENÊTRE : SIGNALEMENT ============================== -->
   <div class="scrim" *ngIf="createOpen" (click)="createOpen = false"></div>
   <aside class="drawer" *ngIf="createOpen" role="dialog" aria-label="Signaler un problème">
     <header class="drawer-head">
       <div>
-        <span class="eyebrow">Nouvelle demande · POST /api/maintenances</span>
+        <span class="eyebrow">Nouvelle demande</span>
         <h2>Signaler un problème</h2>
       </div>
       <button type="button" class="icon-btn" (click)="createOpen = false" aria-label="Fermer"><mt-icon name="x" [size]="18" /></button>
@@ -345,20 +241,20 @@ rabbitTemplate.convertAndSend(
     <form class="drawer-body" (ngSubmit)="submitCreate()" novalidate>
       <fieldset>
         <legend>1. Quelle chambre ?</legend>
-        <p class="field-hint">Liste lue chez <b>Accommodation</b> (GET /api/rooms via la Gateway). Maintenance la revérifiera par OpenFeign.</p>
+        <p class="field-hint">Choisissez la chambre où se trouve le problème.</p>
         <div class="rooms" *ngIf="rooms.length && !manualRoom">
           <button type="button" *ngFor="let r of rooms" class="room-pick" [class.selected]="form.roomId === r.id" (click)="pickRoom(r)">
             <b>{{ r.number || ('#' + r.id) }}</b>
-            <small>{{ r.type || 'Chambre' }} · id {{ r.id }}</small>
-            <span class="room-status" [class.busy]="r.status === 'EN_MAINTENANCE'">{{ r.status || '—' }}</span>
+            <small>{{ r.type || 'Chambre' }} · réf. {{ r.id }}</small>
+            <span class="room-status" [class.busy]="r.status === 'EN_MAINTENANCE'">{{ roomStatus(r.status) }}</span>
           </button>
         </div>
         <p class="warn-box" *ngIf="roomsError && !manualRoom">
-          <mt-icon name="alert" [size]="15" /> Accommodation ne répond pas ({{ roomsError }}). La création échouera en 503 : c’est justement le cas d’erreur du scénario 1.
+          <mt-icon name="alert" [size]="15" /> La liste des chambres n’a pas pu être chargée. {{ roomsError }}
         </p>
         <div class="manual">
-          <button type="button" class="link-btn" (click)="manualRoom = !manualRoom">{{ manualRoom ? '← Revenir à la liste' : 'Saisir un ID de chambre (ex. 999 pour tester le 404)' }}</button>
-          <input *ngIf="manualRoom || !rooms.length" type="number" min="1" name="roomId" [(ngModel)]="form.roomId" placeholder="ID de la chambre" />
+          <button type="button" class="link-btn" (click)="manualRoom = !manualRoom">{{ manualRoom ? '← Revenir à la liste' : 'Saisir le numéro d’identifiant de la chambre' }}</button>
+          <input *ngIf="manualRoom || !rooms.length" type="number" min="1" name="roomId" [(ngModel)]="form.roomId" placeholder="Identifiant de la chambre" />
         </div>
       </fieldset>
 
@@ -384,17 +280,16 @@ rabbitTemplate.convertAndSend(
             </button>
           </div>
         </div>
-        <label class="field">Signalé par (reporterId) <input name="reporterId" [(ngModel)]="form.reporterId" placeholder="user-01" />
-          <small>C’est cet utilisateur que Notification préviendra à la fin de l’intervention.</small></label>
+        <label class="field">Signalé par <input name="reporterId" [(ngModel)]="form.reporterId" placeholder="user-01" />
+          <small>Ce client recevra une notification quand la réparation sera terminée.</small></label>
       </fieldset>
 
       <div class="what-next">
-        <b><mt-icon name="info" [size]="15" /> Ce qui va se passer quand vous cliquez sur Envoyer</b>
+        <b><mt-icon name="info" [size]="15" /> Après l’envoi</b>
         <ol>
-          <li><span class="kind feign">OpenFeign</span> Maintenance demande la chambre à Accommodation (synchrone).</li>
-          <li><span class="kind sql">MySQL</span> La demande est enregistrée en <code>PENDING</code>.</li>
-          <li><span class="kind feign">OpenFeign</span> La chambre passe <code>EN_MAINTENANCE</code>.</li>
-          <li><span class="kind amqp">RabbitMQ</span> L’événement <code>maintenance.created</code> est publié (asynchrone).</li>
+          <li>La demande apparaît dans la colonne <b>« En attente »</b> du suivi.</li>
+          <li>La chambre est marquée <b>en réparation</b>.</li>
+          <li>Un technicien est affecté, puis le client est <b>prévenu</b> à la fin.</li>
         </ol>
       </div>
 
@@ -416,7 +311,7 @@ rabbitTemplate.convertAndSend(
       <div>
         <span class="eyebrow">Demande #{{ m.id }} · {{ typeInfo[m.type].label }} · priorité {{ priorityInfo[m.priority].label | lowercase }}</span>
         <h2>{{ m.title }}</h2>
-        <span class="status-pill tone-{{ statusInfo[m.status].tone }}"><i class="dot"></i>{{ statusInfo[m.status].label }} <code>{{ m.status }}</code></span>
+        <span class="status-pill tone-{{ statusInfo[m.status].tone }}"><i class="dot"></i>{{ statusInfo[m.status].label }}</span>
       </div>
       <button type="button" class="icon-btn" (click)="closeDetails()" aria-label="Fermer"><mt-icon name="x" [size]="18" /></button>
     </header>
@@ -436,25 +331,24 @@ rabbitTemplate.convertAndSend(
 
       <p class="desc-full" *ngIf="m.description && !editing">{{ m.description }}</p>
 
-      <!-- Chambre (OpenFeign) -->
+      <!-- Chambre -->
       <div class="panel-card room-card">
-        <div class="panel-title"><mt-icon name="bed" [size]="16" /> Chambre <span class="src">lue chez Accommodation via OpenFeign · GET /{{ m.id }}/details</span></div>
+        <div class="panel-title"><mt-icon name="bed" [size]="16" /> Chambre</div>
         <div *ngIf="details?.room as room; else roomState" class="room-grid">
           <div><small>Numéro</small><b>{{ room.number || '—' }}</b></div>
           <div><small>Type</small><b>{{ room.type || '—' }}</b></div>
-          <div><small>Statut chez Accommodation</small><b class="room-status" [class.busy]="room.status === 'EN_MAINTENANCE'">{{ room.status || '—' }}</b></div>
+          <div><small>État</small><b class="room-status" [class.busy]="room.status === 'EN_MAINTENANCE'">{{ roomStatus(room.status) }}</b></div>
           <div><small>Hébergement</small><b>#{{ room.accommodationId ?? '—' }}</b></div>
         </div>
         <ng-template #roomState>
-          <p class="muted-line" *ngIf="!detailsError">Chargement de la chambre {{ m.roomId }}…</p>
-          <p class="warn-box" *ngIf="detailsError"><mt-icon name="alert" [size]="15" /> {{ explainErrorText(detailsError) }}</p>
+          <p class="muted-line" *ngIf="!detailsError">Chargement de la chambre…</p>
+          <p class="warn-box" *ngIf="detailsError"><mt-icon name="alert" [size]="15" /> Informations de la chambre indisponibles. {{ detailsError.message }}</p>
         </ng-template>
-        <p class="warn-box" *ngIf="m.roomSyncPending"><mt-icon name="alert" [size]="15" /> roomSyncPending = true : le dernier changement de statut de la chambre n’a pas pu être envoyé à Accommodation.</p>
       </div>
 
       <!-- Modification -->
       <div class="panel-card" *ngIf="editing">
-        <div class="panel-title"><mt-icon name="edit" [size]="16" /> Modifier · PUT /api/maintenances/{{ m.id }}</div>
+        <div class="panel-title"><mt-icon name="edit" [size]="16" /> Modifier la demande</div>
         <label class="field">Titre <input name="editTitle" [(ngModel)]="editForm.title" maxlength="150" /></label>
         <label class="field">Description <textarea name="editDesc" [(ngModel)]="editForm.description" rows="3" maxlength="1000"></textarea></label>
         <div class="two">
@@ -471,7 +365,7 @@ rabbitTemplate.convertAndSend(
 
       <!-- Technicien -->
       <div class="panel-card" *ngIf="isOpen(m)">
-        <div class="panel-title"><mt-icon name="user" [size]="16" /> Technicien · PATCH /{{ m.id }}/assign</div>
+        <div class="panel-title"><mt-icon name="user" [size]="16" /> Technicien</div>
         <div class="tech-chips">
           <button type="button" *ngFor="let t of technicians" class="tech-chip" [class.selected]="technicianId === t.id" (click)="technicianId = t.id">
             <span class="avatar">{{ t.name.charAt(0) }}</span><span><b>{{ t.name }}</b><small>{{ t.job }} · {{ t.id }}</small></span>
@@ -491,34 +385,34 @@ rabbitTemplate.convertAndSend(
         <div class="action-list">
           <button type="button" class="action" *ngIf="m.status === 'PENDING'" (click)="start(m)" [disabled]="busy.has(m.id)">
             <span class="a-ic violet"><mt-icon name="play" [size]="16" /></span>
-            <span><b>Démarrer l’intervention</b><small>PATCH /status → IN_PROGRESS · exige un technicien (sinon 409)</small></span></button>
+            <span><b>Démarrer l’intervention</b><small>La demande passe « En cours » (un technicien doit être affecté)</small></span></button>
           <button type="button" class="action" *ngIf="m.status === 'IN_PROGRESS'" (click)="complete(m)" [disabled]="busy.has(m.id)">
             <span class="a-ic turq"><mt-icon name="check" [size]="16" /></span>
-            <span><b>Terminer l’intervention</b><small>PATCH /complete · chambre DISPONIBLE + événement RabbitMQ → Notification</small></span></button>
+            <span><b>Terminer l’intervention</b><small>La chambre redevient disponible et le client est prévenu</small></span></button>
           <button type="button" class="action" *ngIf="isOpen(m) && !editing" (click)="startEdit(m)">
             <span class="a-ic"><mt-icon name="edit" [size]="16" /></span>
-            <span><b>Modifier</b><small>PUT /{{ m.id }} · titre, description, type, priorité</small></span></button>
+            <span><b>Modifier</b><small>Titre, description, type, priorité</small></span></button>
           <button type="button" class="action" *ngIf="isOpen(m)" (click)="cancel(m)" [disabled]="busy.has(m.id)">
             <span class="a-ic grey"><mt-icon name="stop" [size]="15" /></span>
-            <span><b>Annuler la demande</b><small>PATCH /status → CANCELLED · la chambre redevient DISPONIBLE</small></span></button>
+            <span><b>Annuler la demande</b><small>La chambre redevient disponible</small></span></button>
           <button type="button" class="action danger" (click)="deleteClick(m)" [disabled]="busy.has(m.id)">
             <span class="a-ic red"><mt-icon name="trash" [size]="16" /></span>
-            <span><b>{{ confirmDelete ? 'Confirmer la suppression ?' : 'Supprimer' }}</b><small>DELETE /{{ m.id }} · définitif</small></span></button>
+            <span><b>{{ confirmDelete ? 'Confirmer la suppression ?' : 'Supprimer' }}</b><small>Définitif</small></span></button>
         </div>
         <p class="field-hint" *ngIf="!isOpen(m)">Demande clôturée : seules la consultation et la suppression restent possibles.</p>
       </div>
 
-      <!-- Notifications reçues (preuve du scénario 2) -->
+      <!-- Notifications envoyées au client -->
       <div class="panel-card inbox">
-        <div class="panel-title"><mt-icon name="bell" [size]="16" /> Boîte de réception de {{ m.reporterId }} <span class="src">service Notification</span></div>
+        <div class="panel-title"><mt-icon name="bell" [size]="16" /> Notifications envoyées à {{ m.reporterId }}</div>
         <p class="warn-box" *ngIf="inboxError"><mt-icon name="alert" [size]="15" /> {{ inboxError }}</p>
         <ul *ngIf="inbox.length; else noInbox">
           <li *ngFor="let n of inbox.slice(0, 5)">
             <span class="n-dot"></span>
-            <div><b>{{ n.title || n.type }}</b><p>{{ n.message }}</p><small>{{ fullDate(n.createdAt) }} · {{ n.channel }} · #{{ n.id }}</small></div>
+            <div><b>{{ n.title || 'Notification' }}</b><p>{{ n.message }}</p><small>{{ fullDate(n.createdAt) }}</small></div>
           </li>
         </ul>
-        <ng-template #noInbox><p class="muted-line" *ngIf="!inboxError">Aucune notification pour l’instant. Terminez une intervention pour en recevoir une.</p></ng-template>
+        <ng-template #noInbox><p class="muted-line" *ngIf="!inboxError">Aucune notification pour l’instant. Le client en reçoit une quand l’intervention est terminée.</p></ng-template>
       </div>
     </div>
   </aside>
@@ -528,6 +422,8 @@ rabbitTemplate.convertAndSend(
     <div class="toast {{ t.kind }}" *ngFor="let t of toasts; trackBy: trackById">
       <mt-icon [name]="t.kind === 'ok' ? 'check' : 'alert'" [size]="16" />
       <div><b>{{ t.title }}</b><p>{{ t.text }}</p></div>
+      <button type="button" class="toast-link" *ngIf="t.link && view !== 'suivi'" (click)="go('suivi')">
+        Voir dans le suivi <mt-icon name="arrow" [size]="12" /></button>
     </div>
   </div>
 </div>

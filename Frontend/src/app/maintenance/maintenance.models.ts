@@ -1,7 +1,6 @@
 /**
- * Modèles (types TypeScript) et libellés en français de la page Maintenance.
- * Les types reprennent exactement le JSON renvoyé par le microservice Maintenance
- * (MaintenanceResponse, MaintenanceStatsResponse, SystemStatusResponse...).
+ * Modèles (types TypeScript) et libellés en français de la rubrique Maintenance.
+ * Les types reprennent le JSON renvoyé par l'API (demandes, chambres, notifications).
  */
 
 export type MaintenanceStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
@@ -35,7 +34,7 @@ export interface MaintenanceForm {
   reporterId: string;
 }
 
-/** Chambre renvoyée par le microservice Accommodation (GET /api/rooms). */
+/** Chambre de l'hôtel (GET /api/rooms). */
 export interface Room {
   id: number;
   number?: string;
@@ -46,7 +45,7 @@ export interface Room {
   accommodationId?: number;
 }
 
-/** GET /api/maintenances/{id}/details : la demande + sa chambre (obtenue par OpenFeign). */
+/** Une demande avec sa chambre. */
 export interface MaintenanceDetails {
   maintenance: Maintenance;
   room: Room;
@@ -62,16 +61,7 @@ export interface MaintenanceStats {
   averageResolutionMinutes: number | null;
 }
 
-/** GET /api/maintenances/system */
-export interface SystemStatus {
-  servedBy: string;
-  database: string;
-  rabbitmq: string;
-  eureka: { name: string; instances: string[] }[];
-  checkedAt: string;
-}
-
-/** Notification enregistrée par le microservice Notification (GET /api/notifications?userId=...). */
+/** Notification envoyée à un client. */
 export interface AppNotification {
   id: number;
   userId: string;
@@ -84,24 +74,13 @@ export interface AppNotification {
   readAt?: string | null;
 }
 
-/** Erreur HTTP simplifiée pour l'affichage. */
+/** Erreur simplifiée pour l'affichage. */
 export interface ApiError {
-  /** Code HTTP (0 = pas de réponse du tout : Gateway arrêtée). */
+  /** Code HTTP (0 = pas de réponse du serveur). */
   status: number;
   message: string;
-  /** true si l'erreur vient de la Gateway elle-même (ex. Maintenance absent d'Eureka). */
-  fromGateway: boolean;
 }
 
-/** Une ligne du journal des appels HTTP (panneau « Journal »). */
-export interface HttpCall {
-  id: number;
-  method: string;
-  path: string;
-  at: Date;
-  status: number | null;
-  ms: number | null;
-}
 
 // ---------------------------------------------------------------------------
 //  Libellés et explications (tout ce qui s'affiche en français)
@@ -116,7 +95,7 @@ export const STATUS_INFO: Record<MaintenanceStatus, { label: string; hint: strin
   CANCELLED: { label: 'Annulée', hint: 'Abandonnée : la chambre est libérée', tone: 'grey' },
 };
 
-/** Même règle que MaintenanceStatus.canMoveTo(...) côté Java. */
+/** Changements de statut autorisés (on avance toujours, jamais de retour en arrière). */
 export function canMoveTo(from: MaintenanceStatus, to: MaintenanceStatus): boolean {
   switch (from) {
     case 'PENDING': return to === 'IN_PROGRESS' || to === 'CANCELLED';
@@ -144,22 +123,10 @@ export const PRIORITY_INFO: Record<MaintenancePriority, { label: string; hint: s
   HIGH: { label: 'Haute', hint: 'Urgent : client gêné' },
 };
 
-/** Exemples de techniciens (le backend accepte n'importe quel identifiant). */
+/** Techniciens proposés (on peut aussi saisir un autre identifiant). */
 export const TECHNICIANS = [
   { id: 'tech-01', name: 'Sami', job: 'Plombier' },
   { id: 'tech-02', name: 'Ines', job: 'Électricienne' },
   { id: 'tech-03', name: 'Yassine', job: 'Frigoriste' },
   { id: 'tech-04', name: 'Meriem', job: 'Polyvalente' },
-];
-
-/** Explication des codes HTTP que Maintenance peut renvoyer. */
-export const HTTP_CODES: { code: number; label: string; when: string }[] = [
-  { code: 200, label: 'OK', when: 'Lecture ou modification réussie.' },
-  { code: 201, label: 'Créée', when: 'Nouvelle demande enregistrée (POST).' },
-  { code: 204, label: 'Supprimée', when: 'Suppression réussie : pas de contenu à renvoyer.' },
-  { code: 400, label: 'Données invalides', when: 'Champ obligatoire manquant (@Valid) ou valeur d’enum inconnue.' },
-  { code: 404, label: 'Introuvable', when: 'Demande inexistante, ou chambre inexistante chez Accommodation (OpenFeign).' },
-  { code: 409, label: 'Conflit', when: 'Règle du cycle de vie : ex. démarrer sans technicien, modifier une demande clôturée.' },
-  { code: 502, label: 'Mauvaise passerelle', when: 'Accommodation a répondu, mais son JSON est illisible.' },
-  { code: 503, label: 'Indisponible', when: 'Accommodation arrêté ou absent d’Eureka (ou Maintenance absent pour la Gateway).' },
 ];

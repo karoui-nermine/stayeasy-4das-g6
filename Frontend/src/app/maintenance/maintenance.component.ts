@@ -3,46 +3,35 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MaintenanceService } from './maintenance.service';
 import { MtIconComponent } from './mt-icon.component';
-import { FlowDiagramComponent } from './flow-diagram.component';
 import {
-  ApiError, AppNotification, HTTP_CODES, Maintenance, MaintenanceDetails, MaintenanceForm,
-  MaintenancePriority, MaintenanceStats, MaintenanceStatus, MaintenanceType, PRIORITY_INFO, PRIORITY_ORDER,
-  Room, STATUS_INFO, STATUS_ORDER, SystemStatus, TECHNICIANS, TYPE_INFO, TYPE_ORDER, canMoveTo
+  ApiError, AppNotification, Maintenance, MaintenanceDetails, MaintenanceForm, MaintenancePriority,
+  MaintenanceStats, MaintenanceStatus, MaintenanceType, PRIORITY_INFO, PRIORITY_ORDER, Room,
+  STATUS_INFO, STATUS_ORDER, TECHNICIANS, TYPE_INFO, TYPE_ORDER, canMoveTo
 } from './maintenance.models';
-import {
-  FlowAction, FlowTrace, NodeId, createTrace, explainError, fail, finishCheck, succeed, warnStep
-} from './maintenance-flow';
 
-type GuideTab = 'demo' | 'feign' | 'rabbit' | 'cycle' | 'codes';
-interface Toast { id: number; kind: 'ok' | 'err'; title: string; text: string; }
+/** Les 2 pages de la rubrique (adresse : #maintenance et #maintenance/suivi). */
+export type View = 'accueil' | 'suivi';
+interface Toast { id: number; kind: 'ok' | 'err'; title: string; text: string; link: boolean; }
 
-/** Onglet « Démo pas à pas » : l'ordre conseillé pour présenter le projet. */
-const DEMO_STEPS: { t: string; x: string }[] = [
-  { t: 'Tout lancer', x: 'XAMPP → MySQL Start, puis LANCER-StayEasy.bat (attendre « Tout est prêt »). Les 7 pastilles en haut de la page doivent être vertes.' },
-  { t: 'Créer une demande (chambre existante)', x: 'Signaler un problème → choisir une chambre → Envoyer. Résultat 201, statut PENDING, et la vérification montre la chambre EN_MAINTENANCE.' },
-  { t: 'Scénario 1 en erreur : chambre 999', x: 'Signaler un problème → « Saisir un ID » → 999. OpenFeign reçoit 404 d’Accommodation : la demande est refusée (404).' },
-  { t: 'Règle métier : démarrer sans technicien', x: 'Glisser une carte « En attente » sans technicien vers « En cours » → 409. Puis Affecter tech-01 → Démarrer → 200.' },
-  { t: 'Scénario 2 : terminer l’intervention', x: 'Bouton Terminer → maintenance.completed part dans RabbitMQ → la vérification affiche la notification reçue par user-01.' },
-  { t: 'Le prouver dans RabbitMQ', x: 'Ouvrir localhost:15672 (guest / guest) → Queues → notification.queue : 1 consommateur, compteurs Publish / Deliver qui augmentent.' },
-  { t: 'Panne d’Accommodation : 503', x: 'Fermer la fenêtre Accommodation, puis créer une demande → 503 (Feign ne joint plus la chambre). Relancer ensuite Accommodation.' },
-  { t: 'Eureka et load balancing', x: 'Ouvrir localhost:8761 : 4 services UP. Avec une 2e instance (port 8093), « vu par maintenance:… » alterne à chaque Actualiser.' },
+const PAGES: { id: View; icon: string; title: string; sub: string }[] = [
+  { id: 'accueil', icon: 'layers', title: 'Vue d’ensemble', sub: 'Chiffres clés et raccourcis' },
+  { id: 'suivi', icon: 'wrench', title: 'Suivi des interventions', sub: 'Toutes les demandes, par statut' },
 ];
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
- * Page « Maintenance » du frontend StayEasy.
+ * Rubrique « Maintenance » du frontend StayEasy, en 2 pages reliées par des boutons :
  *
- *  - Tableau Kanban des demandes (une colonne par statut), avec glisser-déposer.
- *  - Formulaire de signalement (scénario 1 : la chambre est vérifiée par OpenFeign).
- *  - Fiche détaillée : chambre lue chez Accommodation, technicien, actions, notifications reçues.
- *  - Panneau « Coulisses » : le trajet animé de chaque requête dans l'architecture.
- *  - Guide : démo pas à pas, les 2 scénarios, le cycle de vie, les codes HTTP.
+ *  1. Vue d'ensemble (#maintenance) : présentation, chiffres clés, accès rapide au suivi.
+ *  2. Suivi des interventions (#maintenance/suivi) : tableau par statut (glisser-déposer),
+ *     recherche et filtres, fiche détaillée de chaque demande.
+ *  + le formulaire « Signaler un problème », disponible sur les 2 pages.
  */
 @Component({
   selector: 'app-maintenance',
   standalone: true,
-  imports: [CommonModule, FormsModule, MtIconComponent, FlowDiagramComponent],
+  imports: [CommonModule, FormsModule, MtIconComponent],
   templateUrl: './maintenance.component.html',
   styleUrls: ['./maintenance.component.scss'],
 })
@@ -55,20 +44,18 @@ export class MaintenanceComponent implements OnInit {
   readonly priorityOrder = PRIORITY_ORDER;
   readonly priorityInfo = PRIORITY_INFO;
   readonly technicians = TECHNICIANS;
-  readonly httpCodes = HTTP_CODES;
-  readonly demoSteps = DEMO_STEPS;
+  readonly pages = PAGES;
+
+  // Page affichée
+  view: View = 'accueil';
 
   // Données
   items: Maintenance[] = [];
   stats: MaintenanceStats | null = null;
-  system: SystemStatus | null = null;
-  systemError: ApiError | null = null;
-  health: Partial<Record<NodeId, boolean>> = { angular: true };
   rooms: Room[] = [];
   roomsError = '';
   loading = false;
   loadError: ApiError | null = null;
-  trace: FlowTrace | null = null;
   busy = new Set<number>();
 
   // Filtres
@@ -94,67 +81,67 @@ export class MaintenanceComponent implements OnInit {
   inbox: AppNotification[] = [];
   inboxError = '';
 
+  // Carte dont la liste « Affecter » est ouverte
+  assigning: number | null = null;
+
   // Glisser-déposer
   dragged: Maintenance | null = null;
   dropTarget: MaintenanceStatus | null = null;
 
-  // Divers
-  guideTab: GuideTab = 'demo';
-  demoDone = new Set<number>();
+  // Messages
   toasts: Toast[] = [];
   private toastId = 1;
 
-  constructor(public api: MaintenanceService) {}
+  constructor(private api: MaintenanceService) {}
 
   async ngOnInit(): Promise<void> {
-    await this.refresh(true);
+    this.view = this.viewFromUrl();
+    await this.refresh();
     void this.loadRooms();
+  }
+
+  // =====================================================================
+  //  Navigation entre les 2 pages
+  // =====================================================================
+
+  /** Ouvre une page : l'adresse change (#maintenance/suivi), donc le bouton Retour du navigateur marche. */
+  go(view: View): void {
+    this.createOpen = false;
+    this.assigning = null;
+    this.closeDetails();
+    this.view = view;
+    window.location.hash = view === 'suivi' ? 'maintenance/suivi' : 'maintenance';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  @HostListener('window:hashchange')
+  onHashChange(): void { this.view = this.viewFromUrl(); }
+
+  private viewFromUrl(): View {
+    return window.location.hash.split(/[/&]/)[1] === 'suivi' ? 'suivi' : 'accueil';
   }
 
   // =====================================================================
   //  Chargement
   // =====================================================================
 
-  /** Relit les demandes + les chiffres clés. withTrace = afficher le trajet dans les Coulisses. */
-  async refresh(withTrace = false): Promise<void> {
+  /** Relit les demandes et les chiffres clés. */
+  async refresh(): Promise<void> {
     this.loading = true;
-    const trace = withTrace ? createTrace('list', 'Chargement des demandes', 'GET', '/api/maintenances') : null;
-    if (trace) this.trace = trace;
     try {
       const [items, stats] = await Promise.all([this.api.list(), this.api.stats()]);
       this.items = items;
       this.stats = stats;
       this.loadError = null;
-      if (trace) {
-        const call = this.lastCall('GET', '/api/maintenances');
-        succeed(trace, call?.status ?? 200, call?.ms ?? null,
-          `${items.length} demande(s) lue(s) dans MySQL. Chemin : Angular → Gateway → Eureka → Maintenance → MySQL.`);
-      }
-      if (this.selected) {
-        this.selected = items.find(m => m.id === this.selected!.id) ?? null;
-      }
+      if (this.selected) this.selected = items.find(m => m.id === this.selected!.id) ?? null;
     } catch (e) {
       this.loadError = e as ApiError;
-      if (trace) fail(trace, e as ApiError, this.lastCall('GET', '/api/maintenances')?.ms ?? null);
     } finally {
       this.loading = false;
     }
-    void this.loadSystem();
   }
 
-  /** État de l'architecture (pastilles vertes / rouges). */
-  async loadSystem(): Promise<void> {
-    try {
-      this.system = await this.api.system();
-      this.systemError = null;
-    } catch (e) {
-      this.system = null;
-      this.systemError = e as ApiError;
-    }
-    this.health = this.computeHealth();
-  }
-
-  /** Chambres d'Accommodation, pour choisir la chambre dans le formulaire. */
+  /** Chambres de l'hôtel, pour choisir la chambre dans le formulaire. */
   async loadRooms(): Promise<void> {
     try {
       this.rooms = await this.api.rooms();
@@ -165,215 +152,107 @@ export class MaintenanceComponent implements OnInit {
     }
   }
 
-  private computeHealth(): Partial<Record<NodeId, boolean>> {
-    const s = this.system;
-    if (!s) {
-      const gatewayDown = this.systemError?.status === 0;
-      return { angular: true, gateway: !gatewayDown, ...(gatewayDown ? {} : { maintenance: false }) };
-    }
-    const registered = (name: string) => s.eureka.some(x => x.name === name && x.instances.length > 0);
-    return {
-      angular: true, gateway: true, maintenance: true,
-      eureka: s.eureka.length > 0,
-      mysql: s.database === 'UP',
-      rabbitmq: s.rabbitmq === 'UP',
-      accommodation: registered('accommodation'),
-      notification: registered('notification'),
-    };
-  }
-
   // =====================================================================
-  //  Actions (chacune affiche son trajet dans les Coulisses)
+  //  Actions
   // =====================================================================
 
-  /** Exécute un appel, anime son trajet, et affiche un message d'erreur clair si besoin. */
-  private async run<T>(o: {
-    action: FlowAction; label: string; method: string; path: string; id?: number;
-    ctx?: { roomId?: number; reporterId?: string };
-    call: () => Promise<T>; ok: (result: T) => string;
-  }): Promise<{ trace: FlowTrace; ok: boolean; result: T | null; error: ApiError | null }> {
-    const trace = createTrace(o.action, o.label, o.method, o.path, o.ctx);
-    this.trace = trace;
-    if (o.id) this.busy.add(o.id);
+  /** Exécute une action ; en cas d'erreur, affiche le message et renvoie null. */
+  private async run<T>(id: number | null, call: () => Promise<T>): Promise<T | null> {
+    if (id) this.busy.add(id);
     try {
-      const result = await o.call();
-      const call = this.lastCall(o.method, o.path);
-      succeed(trace, call?.status ?? 200, call?.ms ?? null, o.ok(result));
-      return { trace, ok: true, result, error: null };
+      return await call();
     } catch (e) {
       const error = e as ApiError;
-      fail(trace, error, this.lastCall(o.method, o.path)?.ms ?? null);
-      this.toast('err', error.status ? `Erreur ${error.status}` : 'Pas de réponse', error.message);
-      return { trace, ok: false, result: null, error };
+      this.toast('err', 'Action impossible', error.message, false);
+      return null;
     } finally {
-      if (o.id) this.busy.delete(o.id);
+      if (id) this.busy.delete(id);
     }
   }
 
-  /** POST /api/maintenances : scénario 1 (OpenFeign) + événement maintenance.created. */
+  /** Signaler un problème (création d'une demande). */
   async submitCreate(): Promise<void> {
     this.formError = '';
     const f = this.form;
     if (!f.title.trim()) { this.formError = 'Donnez un titre au problème.'; return; }
-    if (!f.roomId || f.roomId < 1) { this.formError = 'Choisissez une chambre (ou saisissez son numéro d’ID).'; return; }
+    if (!f.roomId || f.roomId < 1) { this.formError = 'Choisissez une chambre.'; return; }
     if (!f.reporterId.trim()) { this.formError = 'Indiquez qui signale le problème (ex. user-01).'; return; }
-    const roomId = Number(f.roomId);
 
     this.submitting = true;
-    const r = await this.run({
-      action: 'create', label: 'Signalement d’un problème', method: 'POST', path: '/api/maintenances',
-      ctx: { roomId }, call: () => this.api.create({ ...f, title: f.title.trim(), roomId }),
-      ok: m => `Demande #${m.id} créée en PENDING. Accommodation a confirmé que la chambre ${roomId} existe (OpenFeign).`,
-    });
-    this.submitting = false;
-
-    if (!r.ok || !r.result) {
-      this.formError = r.error ? `${explainError(r.error)} — « ${r.error.message} »` : '';
-      return;
-    }
-    const created = r.result;
-    if (created.roomSyncPending) {
-      warnStep(r.trace, 'PUT /api/rooms', 'Accommodation n’a pas pu être mis à jour : roomSyncPending = true (la demande reste valide).');
-    }
-    this.toast('ok', `Demande #${created.id} créée`, 'Statut PENDING. Prochaine étape : affecter un technicien.');
-    this.createOpen = false;
-    this.form = this.emptyForm();
-    await this.refresh();
-    void this.loadRooms();
-
-    // Vérification : la chambre est-elle bien EN_MAINTENANCE chez Accommodation ?
     try {
-      const room = await this.api.room(roomId);
-      finishCheck(r.trace, room.status === 'EN_MAINTENANCE' ? 'ok' : 'warn',
-        `Chambre ${room.number ?? roomId} : statut « ${room.status} » chez Accommodation.`);
+      const created = await this.api.create({ ...f, title: f.title.trim(), roomId: Number(f.roomId) });
+      this.toast('ok', `Demande #${created.id} enregistrée`, 'Elle attend dans « En attente ». Prochaine étape : affecter un technicien.');
+      this.createOpen = false;
+      this.form = this.emptyForm();
+      await this.refresh();
+      void this.loadRooms();
     } catch (e) {
-      finishCheck(r.trace, 'warn', 'Impossible de relire la chambre : ' + (e as ApiError).message);
+      this.formError = (e as ApiError).message;
+    } finally {
+      this.submitting = false;
     }
   }
 
-  /** PATCH /{id}/assign */
   async assign(m: Maintenance, technicianId: string): Promise<void> {
     const tech = technicianId.trim();
-    if (!tech) { this.toast('err', 'Technicien manquant', 'Choisissez ou saisissez un identifiant (ex. tech-01).'); return; }
-    const r = await this.run({
-      action: 'assign', label: `Affecter ${tech} à la demande #${m.id}`, method: 'PATCH',
-      path: `/api/maintenances/${m.id}/assign`, id: m.id,
-      call: () => this.api.assign(m.id, tech),
-      ok: () => `${this.techName(tech)} est affecté(e). La demande peut maintenant démarrer.`,
-    });
-    if (r.ok) { this.toast('ok', 'Technicien affecté', `${this.techName(tech)} → demande #${m.id}`); await this.afterChange(r.result as Maintenance); }
+    if (!tech) { this.toast('err', 'Technicien manquant', 'Choisissez un technicien dans la liste.', false); return; }
+    const updated = await this.run(m.id, () => this.api.assign(m.id, tech));
+    if (updated) { this.toast('ok', 'Technicien affecté', `${this.techName(tech)} → demande #${m.id}`); await this.afterChange(updated); }
   }
 
-  /** PATCH /{id}/status {IN_PROGRESS} */
+  /** Bouton « Affecter » d'une carte : ouvre / ferme la liste des techniciens dans la carte. */
+  toggleAssign(m: Maintenance): void {
+    this.assigning = this.assigning === m.id ? null : m.id;
+  }
+
+  /** Un clic sur un technicien de la carte = affectation immédiate. */
+  async quickAssign(m: Maintenance, technicianId: string): Promise<void> {
+    this.assigning = null;
+    await this.assign(m, technicianId);
+  }
+
   async start(m: Maintenance): Promise<void> {
-    const r = await this.run({
-      action: 'start', label: `Démarrer l’intervention #${m.id}`, method: 'PATCH',
-      path: `/api/maintenances/${m.id}/status`, id: m.id,
-      call: () => this.api.changeStatus(m.id, 'IN_PROGRESS'),
-      ok: () => 'Statut IN_PROGRESS : le technicien est sur place.',
-    });
-    if (r.ok) { this.toast('ok', 'Intervention démarrée', `Demande #${m.id} → En cours`); await this.afterChange(r.result as Maintenance); }
+    const updated = await this.run(m.id, () => this.api.changeStatus(m.id, 'IN_PROGRESS'));
+    if (updated) { this.toast('ok', 'Intervention démarrée', `Demande #${m.id} → En cours`); await this.afterChange(updated); }
   }
 
-  /** PATCH /{id}/status {CANCELLED} */
   async cancel(m: Maintenance): Promise<void> {
-    const r = await this.run({
-      action: 'cancel', label: `Annuler la demande #${m.id}`, method: 'PATCH',
-      path: `/api/maintenances/${m.id}/status`, id: m.id, ctx: { roomId: m.roomId },
-      call: () => this.api.changeStatus(m.id, 'CANCELLED'),
-      ok: () => `Demande annulée. La chambre ${m.roomId} redevient DISPONIBLE (OpenFeign).`,
-    });
-    if (r.ok) {
-      if ((r.result as Maintenance).roomSyncPending) warnStep(r.trace, 'PUT /api/rooms', 'Accommodation injoignable : roomSyncPending = true.');
-      this.toast('ok', 'Demande annulée', `#${m.id} → Annulée`);
-      await this.afterChange(r.result as Maintenance);
-    }
+    const updated = await this.run(m.id, () => this.api.changeStatus(m.id, 'CANCELLED'));
+    if (updated) { this.toast('ok', 'Demande annulée', `#${m.id} → Annulée. La chambre est de nouveau libre.`); await this.afterChange(updated); }
   }
 
-  /** Glisser une carte vers « En attente » : toujours refusé par le backend (409). */
+  /** Glisser une carte vers « En attente » : refusé (on ne revient jamais en arrière). */
   async reopen(m: Maintenance): Promise<void> {
-    await this.run({
-      action: 'reopen', label: `Remettre la demande #${m.id} en attente`, method: 'PATCH',
-      path: `/api/maintenances/${m.id}/status`, id: m.id,
-      call: () => this.api.changeStatus(m.id, 'PENDING'), ok: () => 'Statut PENDING.',
-    });
+    const updated = await this.run(m.id, () => this.api.changeStatus(m.id, 'PENDING'));
+    if (updated) await this.afterChange(updated);
   }
 
-  /** PATCH /{id}/complete : scénario 2 (RabbitMQ) puis vérification chez Notification. */
   async complete(m: Maintenance): Promise<void> {
-    // Notifications déjà présentes, pour reconnaître la nouvelle ensuite
-    let known: Set<number> | null = null;
-    try { known = new Set((await this.api.notifications(m.reporterId)).map(n => n.id)); } catch { known = null; }
-
-    const r = await this.run({
-      action: 'complete', label: `Terminer l’intervention #${m.id}`, method: 'PATCH',
-      path: `/api/maintenances/${m.id}/complete`, id: m.id, ctx: { roomId: m.roomId, reporterId: m.reporterId },
-      call: () => this.api.complete(m.id),
-      ok: () => 'Intervention terminée. L’événement « maintenance.completed » est parti dans RabbitMQ…',
-    });
-    if (!r.ok) return;
-    if ((r.result as Maintenance).roomSyncPending) warnStep(r.trace, 'PUT /api/rooms', 'Accommodation injoignable : roomSyncPending = true.');
-    this.toast('ok', 'Intervention terminée', `#${m.id} → Terminée. Vérification de la notification…`);
-    await this.afterChange(r.result as Maintenance);
-    await this.verifyNotification(r.trace, m.reporterId, known);
+    const updated = await this.run(m.id, () => this.api.complete(m.id));
+    if (!updated) return;
+    this.toast('ok', 'Intervention terminée', `#${m.id} → Terminée. ${m.reporterId} va recevoir une notification.`);
+    await this.afterChange(updated);
+    // la notification arrive quelques instants plus tard : on rafraîchit la fiche si elle est ouverte
+    if (this.selected?.id === m.id) { await sleep(1500); void this.loadInbox(m.reporterId); }
   }
 
-  /** Interroge Notification jusqu'à voir arriver le message (preuve du scénario RabbitMQ). */
-  private async verifyNotification(trace: FlowTrace, reporterId: string, known: Set<number> | null): Promise<void> {
-    for (let attempt = 0; attempt < 8; attempt++) {
-      await sleep(700);
-      let list: AppNotification[];
-      try {
-        list = await this.api.notifications(reporterId);
-      } catch {
-        warnStep(trace, 'notification.queue', 'Notification ne répond pas : le message attend dans notification.queue.');
-        finishCheck(trace, 'warn', 'Notification est arrêté. Pas grave : RabbitMQ garde le message dans la file, '
-          + 'il sera traité au redémarrage. C’est l’avantage de l’asynchrone.');
-        trace.summary = 'Maintenance a terminé sans attendre Notification : le message patiente dans RabbitMQ.';
-        return;
-      }
-      const fresh = list.filter(n => !known || !known.has(n.id)).sort((a, b) => b.id - a.id)[0];
-      if (fresh) {
-        finishCheck(trace, 'ok', `Notification #${fresh.id} reçue par ${reporterId} : « ${fresh.title ?? fresh.message ?? ''} ».`);
-        trace.summary = `Chaîne complète : Maintenance → RabbitMQ → Notification. ${reporterId} a été prévenu(e).`;
-        if (this.selected?.reporterId === reporterId) this.inbox = list;
-        this.toast('ok', 'Notification reçue', `${reporterId} : « ${fresh.title ?? 'Intervention terminée'} »`);
-        return;
-      }
-    }
-    warnStep(trace, 'notification.queue', 'Aucun message consommé pour le moment.');
-    finishCheck(trace, 'warn', 'Pas de nouvelle notification après 5 s : vérifiez que Notification tourne (port 8086).');
-  }
-
-  /** PUT /{id} */
   async saveEdit(m: Maintenance): Promise<void> {
-    const r = await this.run({
-      action: 'update', label: `Modifier la demande #${m.id}`, method: 'PUT', path: `/api/maintenances/${m.id}`, id: m.id,
-      call: () => this.api.update(m.id, { ...this.editForm, title: this.editForm.title.trim() }),
-      ok: () => 'Modifications enregistrées dans MySQL.',
-    });
-    if (r.ok) { this.editing = false; this.toast('ok', 'Demande modifiée', `#${m.id}`); await this.afterChange(r.result as Maintenance); }
+    const updated = await this.run(m.id, () => this.api.update(m.id, { ...this.editForm, title: this.editForm.title.trim() }));
+    if (updated) { this.editing = false; this.toast('ok', 'Demande modifiée', `#${m.id}`); await this.afterChange(updated); }
   }
 
-  /** DELETE /{id} */
   async remove(m: Maintenance): Promise<void> {
-    const r = await this.run({
-      action: 'delete', label: `Supprimer la demande #${m.id}`, method: 'DELETE', path: `/api/maintenances/${m.id}`, id: m.id,
-      ctx: { roomId: m.roomId },
-      call: () => this.api.remove(m.id),
-      ok: () => m.status === 'PENDING' || m.status === 'IN_PROGRESS'
-        ? `Demande supprimée. Elle était active : la chambre ${m.roomId} redevient DISPONIBLE.`
-        : 'Demande supprimée (elle était déjà clôturée : la chambre n’est pas modifiée).',
-    });
-    if (r.ok) {
-      if (m.status === 'COMPLETED' || m.status === 'CANCELLED') {
-        const s = r.trace.steps.find(x => x.title.startsWith('PUT /api/rooms'));
-        if (s) { s.state = 'skip'; s.note = 'Pas d’appel : la demande était déjà clôturée.'; }
-      }
+    this.busy.add(m.id);
+    try {
+      await this.api.remove(m.id);
       this.toast('ok', 'Demande supprimée', `#${m.id}`);
       this.closeDetails();
       await this.refresh();
       void this.loadRooms();
+    } catch (e) {
+      this.toast('err', 'Action impossible', (e as ApiError).message, false);
+    } finally {
+      this.busy.delete(m.id);
     }
   }
 
@@ -391,37 +270,38 @@ export class MaintenanceComponent implements OnInit {
   //  Fiche détaillée
   // =====================================================================
 
-  async openDetails(m: Maintenance, focusAssign = false): Promise<void> {
+  async openDetails(m: Maintenance): Promise<void> {
+    this.assigning = null;
     this.selected = m;
     this.details = null;
     this.detailsError = null;
     this.editing = false;
     this.confirmDelete = false;
-    this.technicianId = m.assignedTechnicianId ?? (focusAssign ? 'tech-01' : '');
+    this.technicianId = m.assignedTechnicianId ?? '';
     void this.loadInbox(m.reporterId);
-    const r = await this.run({
-      action: 'details', label: `Fiche de la demande #${m.id}`, method: 'GET', path: `/api/maintenances/${m.id}/details`,
-      ctx: { roomId: m.roomId }, call: () => this.api.details(m.id),
-      ok: d => `Demande enrichie : la chambre ${d.room.number ?? d.room.id} vient d’Accommodation (OpenFeign).`,
-    });
-    if (this.selected?.id !== m.id) return;
-    if (r.ok) this.details = r.result; else this.detailsError = r.error;
+    try {
+      const d = await this.api.details(m.id);
+      if (this.selected?.id === m.id) this.details = d;
+    } catch (e) {
+      if (this.selected?.id === m.id) this.detailsError = e as ApiError;
+    }
   }
 
   async loadInbox(userId: string): Promise<void> {
-    this.inbox = [];
     this.inboxError = '';
     try {
       this.inbox = (await this.api.notifications(userId)).sort((a, b) => b.id - a.id);
     } catch (e) {
+      this.inbox = [];
       this.inboxError = (e as ApiError).message;
     }
   }
 
-  /** Touche Échap : ferme la fenêtre latérale ouverte. */
+  /** Touche Échap : ferme la liste « Affecter » ou la fenêtre latérale ouverte. */
   @HostListener('document:keydown.escape')
   onEscape(): void {
-    if (this.createOpen) this.createOpen = false; else this.closeDetails();
+    if (this.assigning) this.assigning = null;
+    else if (this.createOpen) this.createOpen = false; else this.closeDetails();
   }
 
   closeDetails(): void {
@@ -435,8 +315,6 @@ export class MaintenanceComponent implements OnInit {
   deleteClick(m: Maintenance): void {
     if (this.confirmDelete) void this.remove(m); else this.confirmDelete = true;
   }
-
-  explainErrorText(e: ApiError): string { return `${explainError(e)} (${e.message})`; }
 
   startEdit(m: Maintenance): void {
     this.editForm = { title: m.title, description: m.description ?? '', type: m.type, priority: m.priority };
@@ -470,7 +348,6 @@ export class MaintenanceComponent implements OnInit {
     const m = this.dragged;
     this.onDragEnd();
     if (!m || m.status === status) return;
-    // On envoie TOUJOURS la demande au backend : c'est lui qui applique les règles (409 si interdit).
     switch (status) {
       case 'IN_PROGRESS': return this.start(m);
       case 'COMPLETED': return this.complete(m);
@@ -479,10 +356,18 @@ export class MaintenanceComponent implements OnInit {
     }
   }
 
-  /** Indice visuel pendant le glisser : colonne autorisée ou interdite par le cycle de vie. */
+  /** Indice visuel pendant le glisser : colonne autorisée ou non. */
   dropHint(status: MaintenanceStatus): string {
     if (!this.dragged || this.dragged.status === status) return '';
+    if (status === 'IN_PROGRESS' && !this.dragged.assignedTechnicianId) return 'drop-no';
     return canMoveTo(this.dragged.status, status) ? 'drop-ok' : 'drop-no';
+  }
+
+  /** Texte affiché dans la colonne survolée pendant le glisser. */
+  dropMessage(status: MaintenanceStatus): string {
+    if (this.dropHint(status) === 'drop-ok') return 'Déposer ici';
+    if (status === 'IN_PROGRESS' && this.dragged?.status === 'PENDING') return 'Affectez d’abord un technicien';
+    return 'Impossible : une demande avance toujours, sans retour en arrière';
   }
 
   // =====================================================================
@@ -519,6 +404,9 @@ export class MaintenanceComponent implements OnInit {
 
   count(status: MaintenanceStatus): number { return this.stats?.byStatus?.[status] ?? 0; }
 
+  /** Demandes encore à traiter (en attente + en cours). */
+  get openCount(): number { return this.count('PENDING') + this.count('IN_PROGRESS'); }
+
   get urgentOpen(): number {
     return this.items.filter(m => m.priority === 'HIGH' && (m.status === 'PENDING' || m.status === 'IN_PROGRESS')).length;
   }
@@ -544,6 +432,16 @@ export class MaintenanceComponent implements OnInit {
   /** Version courte pour les cartes : « 101 » (ou « #12 » si la chambre est inconnue). */
   roomShort(id: number): string {
     return this.roomOf(id)?.number ?? `#${id}`;
+  }
+
+  /** Libellé du statut d'une chambre. */
+  roomStatus(status: string | undefined): string {
+    switch (status) {
+      case 'DISPONIBLE': return 'Disponible';
+      case 'EN_MAINTENANCE': return 'En réparation';
+      case 'OCCUPEE': return 'Occupée';
+      default: return status ?? '—';
+    }
   }
 
   techName(id: string | null | undefined): string {
@@ -583,14 +481,6 @@ export class MaintenanceComponent implements OnInit {
 
   isOpen(m: Maintenance): boolean { return m.status === 'PENDING' || m.status === 'IN_PROGRESS'; }
 
-  eurekaInstances(name: string): string {
-    return this.system?.eureka.find(s => s.name === name)?.instances.join(', ') ?? '';
-  }
-
-  toggleDemo(i: number): void {
-    if (this.demoDone.has(i)) this.demoDone.delete(i); else this.demoDone.add(i);
-  }
-
   openCreate(): void {
     this.createOpen = true;
     this.formError = '';
@@ -599,19 +489,14 @@ export class MaintenanceComponent implements OnInit {
 
   pickRoom(room: Room): void { this.form.roomId = room.id; this.manualRoom = false; }
 
-  scrollTo(id: string): void { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-
-  toast(kind: Toast['kind'], title: string, text: string): void {
-    const t = { id: this.toastId++, kind, title, text };
+  /** Message en bas de l'écran ; link = bouton « Voir le suivi » (affiché hors de la page Suivi). */
+  toast(kind: Toast['kind'], title: string, text: string, link = true): void {
+    const t = { id: this.toastId++, kind, title, text, link };
     this.toasts = [...this.toasts, t].slice(-4);
-    setTimeout(() => this.toasts = this.toasts.filter(x => x.id !== t.id), kind === 'err' ? 7000 : 4500);
+    setTimeout(() => this.toasts = this.toasts.filter(x => x.id !== t.id), kind === 'err' ? 7000 : 5000);
   }
 
   trackById(_: number, m: { id: number }): number { return m.id; }
-
-  private lastCall(method: string, path: string) {
-    return this.api.calls.find(c => c.method === method && c.path === path);
-  }
 
   private emptyForm(): MaintenanceForm {
     return { title: '', description: '', type: 'PLOMBERIE', priority: 'MEDIUM', roomId: null, reporterId: 'user-01' };

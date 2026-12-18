@@ -10,15 +10,17 @@ export class AuthService {
   });
   initialized = false;
   /**
-   * Mode local (sans Docker) : Keycloak (port 8180) n'est pas lancé. L'appli s'ouvre quand même,
-   * sans jeton ; la Gateway locale est lancée avec gateway.security.enabled=false.
-   * Avec Docker, Keycloak répond et la connexion obligatoire fonctionne comme avant.
+   * Mode secours : si Keycloak (port 8180) ne répond pas, l'appli s'ouvre quand même, sans jeton.
+   * Quand Keycloak est lancé (sans Docker via LANCER-StayEasy, ou avec Docker),
+   * la connexion est obligatoire : page de connexion Keycloak, puis retour sur l'appli.
    */
   localMode = false;
 
   async init(): Promise<void> {
     if (this.initialized || this.localMode) return;
     if (!(await this.keycloakReachable())) { this.localMode = true; return; }
+    // le jeton expire au bout de quelques minutes : on le renouvelle automatiquement
+    this.client.onTokenExpired = () => { void this.client.updateToken(30).catch(() => this.client.login()); };
     await this.client.init({ onLoad: 'login-required', pkceMethod: 'S256', checkLoginIframe: false });
     this.initialized = true;
   }

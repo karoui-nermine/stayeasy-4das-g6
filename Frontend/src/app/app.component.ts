@@ -51,8 +51,9 @@ export class AppComponent {
   ];
   constructor(public auth: AuthService, private api: ApiService) {}
   async ngOnInit(): Promise<void> {
-    // Rubrique choisie dans l'URL (ex. http://localhost:4200/#maintenance) : elle reste ouverte après un rechargement
-    const fromUrl = window.location.hash.slice(1) as Section;
+    // Rubrique choisie dans l'URL (ex. http://localhost:4200/#maintenance ou #maintenance/suivi) : elle reste ouverte après un rechargement
+    // (au retour de Keycloak, l'adresse vaut un instant « #maintenance&state=...&code=... » : on coupe aussi sur « & »)
+    const fromUrl = window.location.hash.slice(1).split(/[/&]/)[0] as Section;
     if (this.menu.some(x => x.id === fromUrl)) this.section = fromUrl;
     try { await this.auth.init(); this.ready = true; await this.load(); }
     catch (e) { this.error = 'Connexion impossible. Vérifiez que Keycloak est démarré sur le port 8180.'; this.ready = true; }
