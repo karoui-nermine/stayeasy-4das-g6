@@ -142,6 +142,18 @@ En local, ce qui est propre au PC (le mot de passe MySQL de XAMPP est vide) n'es
 1. **XAMPP Control Panel** → bouton **Start** sur la ligne **MySQL** (port 3306). Les bases `maintenance_db`, `notification_db` et `accommodation_db` sont créées automatiquement au premier démarrage.
 2. **RabbitMQ** démarré (service Windows « RabbitMQ », démarrage automatique). Interface : http://localhost:15672 (`guest` / `guest`).
 3. **Java 17**, installé par IntelliJ dans `%USERPROFILE%\.jdks`.
+4. **Keycloak sans Docker** (connexion à l'interface Angular, port 8180) : voir ci-dessous.
+
+**Keycloak sans Docker**
+1. Télécharger Keycloak (archive `.zip`, https://www.keycloak.org/downloads) et l'extraire. Keycloak 26 demande **Java 21** (aussi installable par IntelliJ dans `%USERPROFILE%\.jdks`).
+2. Copier `infra/keycloak/stayeasy-realm.json` dans le dossier `data\import\` de Keycloak, en ajoutant `"http://localhost:4200/*"` dans `redirectUris` du client `stayeasy-frontend` (le fichier du projet ne prévoit que le port 3000 du frontend en Docker).
+3. Lancer, dans le dossier de Keycloak :
+   ```powershell
+   $env:JAVA_HOME = "$env:USERPROFILE\.jdks\<jdk-21>"
+   $env:KC_BOOTSTRAP_ADMIN_USERNAME = 'admin'; $env:KC_BOOTSTRAP_ADMIN_PASSWORD = 'admin'
+   bin\kc.bat start-dev --http-port=8180 --import-realm
+   ```
+4. Vérifier http://localhost:8180/realms/stayeasy (console d'administration : http://localhost:8180, `admin` / `admin`). Comptes de démonstration du realm : `tech` / `tech` (EQUIPE_TECHNIQUE), `proprio` / `proprio` (PROPRIETAIRE), `voyageur` / `voyageur`.
 
 **Réglages donnés au lancement** (dans IntelliJ : *Run → Edit Configurations…*). Aucun fichier des autres services n'est modifié :
 
@@ -151,7 +163,7 @@ En local, ce qui est propre au PC (le mot de passe MySQL de XAMPP est vide) n'es
 | Accommodation | 8081 | variable d'environnement `SPRING_APPLICATION_JSON` (MySQL de XAMPP, base `accommodation_db`) + driver MySQL ajouté au classpath (*Modify options → Modify classpath* : `mysql-connector-j-8.3.0.jar` du dossier `.m2`), car il est prévu pour PostgreSQL, non installé |
 | Notification | 8086 | variable d'environnement `SPRING_APPLICATION_JSON` (MySQL de XAMPP, base `notification_db`) |
 | Maintenance | 8083 | variable d'environnement `SPRING_APPLICATION_JSON` = `{"spring.datasource.password":"","eureka.instance.ip-address":"127.0.0.1"}` |
-| Gateway | 9000 (dans `application.properties`) | VM options : `-Dgateway.security.enabled=false -Deureka.instance.ip-address=127.0.0.1` (pas de jeton Keycloak sans Docker) |
+| Gateway | 9000 (dans `application.properties`) | VM options : `-Dgateway.security.enabled=false -Deureka.instance.ip-address=127.0.0.1` (Postman sans jeton Keycloak) |
 
 Valeur de `SPRING_APPLICATION_JSON` pour Accommodation (remplacer `accommodation_db` par `notification_db` pour Notification) :
 ```json
@@ -167,7 +179,7 @@ Pour une **2e instance** de Maintenance (atelier Eureka, montée en charge) : la
 
 > Erreur `Communications link failure ... Connection refused` au démarrage = MySQL n'est pas démarré : XAMPP → **Start** sur MySQL. Si MySQL refuse de démarrer, vérifier dans le Gestionnaire des tâches qu'aucun ancien `mysqld.exe` n'est resté bloqué.
 
-> Lancée avec `-Dgateway.security.enabled=false`, la Gateway **n'exige pas de jeton Keycloak**, car Keycloak ne tourne qu'en Docker (interrupteur dans `SecurityConfig`). Sans ce réglage, la sécurité Keycloak normale s'applique : ▶ directement à côté de `main` dans `GatewayApplication` donne donc **401**.
+> Lancée avec `-Dgateway.security.enabled=false`, la Gateway **n'exige pas de jeton Keycloak** (interrupteur dans `SecurityConfig`) : les tests Postman restent simples. Keycloak protège l'interface Angular (connexion obligatoire) et le frontend envoie quand même son jeton. Sans ce réglage, la sécurité Keycloak normale s'applique : Keycloak doit tourner et chaque requête doit porter un jeton (sinon **401**).
 
 ### 5.2 Avec Docker Compose
 
@@ -268,7 +280,7 @@ Réponse **201 Created** :
 
   `DecodeException` hérite de `FeignException` : elle est attrapée avant.
 - `GET /api/maintenances/{id}/details` renvoie la demande **enrichie avec sa chambre** : la demande vient de `maintenance_db`, la chambre est demandée à Accommodation par Feign (comme la candidature enrichie de l'atelier 3).
-- Après l'enregistrement, Maintenance passe la chambre en `EN_MAINTENANCE`, puis en `DISPONIBLE` à la fin ou à l'annulation. Cette mise à jour est **non bloquante** : si elle échoue, la demande reste valide et `roomSyncPending = true`.
+- Après l'enregistrement, Maintenance passe la chambre en `EN_MAINTENANCE`, puis en `DISPONIBLE` à la fin, à l'annulation ou à la suppression — **seulement si aucune autre demande n'est encore ouverte sur la même chambre** (`existsByRoomIdAndStatusInAndIdNot` dans `MaintenanceRepository`) ; sinon elle reste `EN_MAINTENANCE`. Cette mise à jour est **non bloquante** : si elle échoue, la demande reste valide et `roomSyncPending = true`.
 
 **Démonstration**
 | Étape | Action (Postman) | Résultat attendu |
@@ -414,7 +426,7 @@ Le microservice applique la démarche de chaque atelier. Ce qui est propre à un
 - [ ] Scénario 1 : 201 (chambre existante) / 404 (inexistante) / 503 (Accommodation arrêté) ; lignes `---> GET http://accommodation/...` dans la console
 - [ ] Scénario 2 : log « Evenement publie », notification « Intervention terminée », message en attente quand Notification est arrêté
 - [ ] Bonus : 2 instances dans Eureka et répartition Round Robin par la Gateway
-- [ ] Interface Angular http://localhost:4200/#maintenance : pastilles vertes, Kanban, panneau « Coulisses » (voir §14)
+- [ ] Interface Angular http://localhost:4200/#maintenance : connexion Keycloak (`tech` / `tech`), page Vue d'ensemble, bouton « Suivi des interventions » → page Suivi (voir §14)
 - [ ] Savoir expliquer : couches, `${VAR:défaut}`, `ddl-auto=update`, `@FeignClient(name=...)`, `lb://`, exchange/queue/routing key, synchrone vs asynchrone, `healthcheck.enabled`
 
 ## 13. Modifications faites hors du microservice (à signaler à l'équipe)
@@ -429,42 +441,46 @@ Le microservice applique la démarche de chaque atelier. Ce qui est propre à un
 | `Frontend/src/app/api.service.ts` | `http://localhost:9000` | le Frontend appelle la Gateway sur son nouveau port |
 | `README.md` (racine) | API Gateway : `http://localhost:9000` | idem |
 | `Frontend/src/app/maintenance/` (nouveau dossier) | page Maintenance complète (voir §14) | même organisation que la page Réservations (`Frontend/src/app/reservation/`) |
-| `Frontend/src/app/app.component.ts` | la rubrique « Maintenance » affiche `<app-maintenance>` ; la rubrique choisie est gardée dans l'URL (`#maintenance`) | brancher la page, comme `<app-reservations>` |
-| `Frontend/src/app/auth.service.ts` | si Keycloak (8180) ne répond pas, l'appli s'ouvre en « mode local » sans jeton | sans Docker, Keycloak ne tourne pas et la connexion obligatoire bloquait l'appli. Avec Docker, rien ne change |
+| `Frontend/src/app/app.component.ts` | la rubrique « Maintenance » affiche `<app-maintenance>` ; la rubrique choisie est gardée dans l'URL (`#maintenance`), y compris au retour de la page de connexion Keycloak | brancher la page, comme `<app-reservations>` |
+| `Frontend/src/app/auth.service.ts` | si Keycloak (8180) ne répond pas, l'appli s'ouvre quand même (mode secours, sans jeton) ; le jeton Keycloak est renouvelé automatiquement avant son expiration | l'appli ne reste pas bloquée si Keycloak est arrêté. Keycloak lancé (sans Docker ou en Docker) : connexion obligatoire, comme prévu |
 
 Sans `-Dgateway.security.enabled=false`, la sécurité de la Gateway fonctionne exactement comme avant.
 
 ## 14. Interface Angular (page Maintenance)
 
-**Lancer** (backend déjà démarré, voir §5.1) :
+**Lancer** (backend et Keycloak déjà démarrés, voir §5.1) :
 ```powershell
 cd Frontend
 npm install
 npm start
 ```
-`npm install` seulement la première fois. Puis ouvrir **http://localhost:4200/#maintenance**. Sans Docker, Keycloak ne tourne pas : l'appli s'ouvre en **mode local** (« Invité ») et appelle la Gateway sans jeton.
+`npm install` seulement la première fois. Puis ouvrir **http://localhost:4200/#maintenance** : l'appli redirige vers la **page de connexion Keycloak** (http://localhost:8180), se connecter avec `tech` / `tech`, puis on revient sur la rubrique Maintenance. Le nom de l'utilisateur connecté et le bouton **Déconnexion** sont en bas du menu. Si Keycloak est arrêté, l'appli s'ouvre quand même, sans connexion.
 
-**Règle d'architecture** : le frontend appelle **uniquement la Gateway** (`http://localhost:9000`), jamais un microservice directement. Même les chambres (`/api/rooms` → Accommodation) et les notifications (`/api/notifications` → Notification) passent par elle.
+**Règle d'architecture** : le frontend appelle **uniquement la Gateway** (`http://localhost:9000`), jamais un microservice directement ; chaque requête porte le jeton Keycloak (`Authorization: Bearer ...`, ajouté par `auth.interceptor.ts`).
 
-**Ce que montre la page**
+L'interface est faite pour **le personnel de l'hôtel** : aucun détail technique à l'écran (pas d'URL, de code HTTP ni de nom de service). **2 pages séparées**, reliées par les 2 boutons en haut de la rubrique et par des boutons dans chaque page :
 
-| Zone | Contenu | Endpoints utilisés |
+| Page | Adresse | Contenu | Boutons qui y mènent |
+|---|---|---|---|
+| **1. Vue d'ensemble** | `#maintenance` | présentation, « Comment ça marche » (3 étapes), chiffres clés (demandes par statut, temps moyen de réparation, urgences ouvertes, répartition par type) | bouton du haut ; « Vue d'ensemble » et « Revenir à la vue d'ensemble » sur la page Suivi |
+| **2. Suivi des interventions** | `#maintenance/suivi` | tableau par statut : recherche et filtres, **glisser-déposer** une carte vers une autre colonne. Sur chaque carte : **Affecter** ouvre la liste des techniciens dans la carte (un clic = technicien affecté), puis **Démarrer** / **Terminer** ; **Fiche** ouvre le détail complet | bouton du haut (avec le nombre de demandes à traiter) ; « Suivi des interventions » dans l'en-tête ; les 4 chiffres par statut ; le gros bouton en bas ; « Voir dans le suivi » dans les messages |
+
+L'adresse change à chaque page : le bouton **Retour** du navigateur et le rechargement (F5) gardent la bonne page.
+
+**Fenêtres latérales** (sur les 2 pages, Échap pour fermer)
+
+| Fenêtre | Contenu | Endpoints utilisés |
 |---|---|---|
-| En-tête | explication + **état de l'architecture** : 7 pastilles (Gateway, Eureka, Maintenance, MySQL, RabbitMQ, Accommodation, Notification) et liens vers Eureka, RabbitMQ, Swagger, Health | `GET /system` |
-| Chiffres clés | demandes par statut, temps moyen de réparation, urgences ouvertes, répartition par type | `GET /stats` |
-| Suivi des interventions | **Kanban** : une colonne par statut (4 cartes, puis « Afficher les autres ») ; recherche et filtres ; **glisser-déposer** une carte vers une autre colonne (le backend accepte ou répond 409) ; bouton « Fiche » pour le détail (Échap pour fermer) | `GET`, `PATCH /status`, `PATCH /complete` |
-| Signaler un problème | formulaire : chambre choisie dans la liste d'Accommodation (ou ID saisi, ex. 999 pour le 404), type, priorité ; encadré « ce qui va se passer » | `GET /api/rooms`, `POST` |
-| Fiche d'une demande | frise du cycle de vie, **chambre lue par OpenFeign**, affectation d'un technicien, actions (démarrer, terminer, modifier, annuler, supprimer), **boîte de réception** du client (service Notification) | `GET /{id}/details`, `PATCH /assign`, `PUT`, `DELETE`, `GET /api/notifications?userId=` |
-| **Coulisses** | schéma animé de l'architecture : à chaque action, les étapes s'allument dans l'ordre réel du code (Gateway → Eureka → Maintenance → MySQL / OpenFeign / RabbitMQ → Notification), l'étape en échec passe en rouge avec le message du backend, puis une **vérification** relit la chambre (EN_MAINTENANCE) ou attend la notification. À droite, le **journal HTTP** (méthode, URL, code, durée) | tous |
-| Guide | démo pas à pas (à cocher), scénario 1, scénario 2, cycle de vie, codes HTTP | — |
+| Signaler un problème | chambre choisie dans la liste (ou identifiant saisi), type, priorité, client à prévenir ; encadré « Après l'envoi » | `GET /api/rooms`, `POST /api/maintenances` |
+| Fiche d'une demande | frise (signalée → en cours → terminée), chambre et son état, affectation d'un technicien, actions (démarrer, terminer, modifier, annuler, supprimer), notifications reçues par le client | `GET /{id}/details`, `PATCH /assign`, `PATCH /status`, `PATCH /complete`, `PUT`, `DELETE`, `GET /api/notifications?userId=` |
+
+Les chiffres clés utilisent `GET /api/maintenances/stats` et le tableau `GET /api/maintenances`. Les erreurs renvoyées par le backend s'affichent en message clair (ex. « Passage impossible de « Terminée » à « En attente » pour la demande #25 »).
 
 **Fichiers** (`Frontend/src/app/maintenance/`)
 
 | Fichier | Rôle |
 |---|---|
 | `maintenance.models.ts` | types TypeScript (même JSON que les DTO Java) et libellés en français |
-| `maintenance.service.ts` | tous les appels HTTP vers la Gateway + journal des appels ; transforme les erreurs en messages clairs |
-| `maintenance-flow.ts` | décrit, pour chaque action, les étapes traversées (ce que fait `MaintenanceService.java`) et place l'erreur sur la bonne étape selon le code HTTP |
-| `flow-diagram.component.*` | le schéma animé « Coulisses » (cliquer sur un bloc explique son rôle et où il est dans le code) |
-| `maintenance.component.*` | la page : chiffres clés, Kanban, formulaires, fiche, guide |
+| `maintenance.service.ts` | tous les appels HTTP vers la Gateway ; transforme les erreurs en messages clairs |
+| `maintenance.component.*` | les 2 pages et leur navigation, le formulaire de signalement, la fiche d'une demande |
 | `mt-icon.component.ts` | petites icônes SVG |

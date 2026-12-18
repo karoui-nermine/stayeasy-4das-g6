@@ -53,6 +53,10 @@ public class MaintenanceService {
     private static final String ROOM_IN_MAINTENANCE = "EN_MAINTENANCE";
     private static final String ROOM_AVAILABLE = "DISPONIBLE";
 
+    /** Statuts d'une demande encore ouverte (la chambre est alors en réparation). */
+    private static final List<MaintenanceStatus> OPEN_STATUSES =
+            List.of(MaintenanceStatus.PENDING, MaintenanceStatus.IN_PROGRESS);
+
     private final MaintenanceRepository repository;
     private final MaintenanceMapper mapper;
     private final AccommodationClient accommodationClient;
@@ -170,7 +174,8 @@ public class MaintenanceService {
         repository.delete(m);
         log.info("Demande #{} supprimee", id);
         // Si l'intervention était encore active, la chambre redevient disponible
-        if (!m.getStatus().isClosed()) {
+        // (sauf si une autre demande est encore ouverte sur la même chambre)
+        if (!m.getStatus().isClosed() && !otherOpenRequestOnRoom(m)) {
             tryUpdateRoomStatus(m.getRoomId(), ROOM_AVAILABLE);
         }
     }
@@ -202,7 +207,7 @@ public class MaintenanceService {
         log.info("Demande #{} : statut -> {}", id, newStatus);
 
         if (newStatus == MaintenanceStatus.CANCELLED) {
-            saved = syncRoomStatus(saved, ROOM_AVAILABLE);
+            saved = releaseRoom(saved);
         }
         return mapper.toResponse(saved);
     }
@@ -215,8 +220,8 @@ public class MaintenanceService {
         Maintenance saved = repository.save(m);
         log.info("Demande #{} terminee", id);
 
-        // La chambre redevient disponible (non bloquant)
-        saved = syncRoomStatus(saved, ROOM_AVAILABLE);
+        // La chambre redevient disponible (non bloquant), si plus aucune demande n'est ouverte dessus
+        saved = releaseRoom(saved);
 
         // SCÉNARIO 2 - RabbitMQ : on publie "maintenance.completed"
         producer.publishCompleted(saved);
@@ -257,6 +262,22 @@ public class MaintenanceService {
                     "Le service Accommodation est indisponible : impossible de vérifier la chambre " + roomId
                             + ". Réessayez plus tard.");
         }
+    }
+
+    /**
+     * Fin ou annulation d'une demande : la chambre redevient DISPONIBLE, sauf si une AUTRE demande
+     * est encore ouverte sur la même chambre (elle reste alors EN_MAINTENANCE).
+     */
+    private Maintenance releaseRoom(Maintenance m) {
+        if (otherOpenRequestOnRoom(m)) {
+            log.info("Chambre {} laissee EN_MAINTENANCE : une autre demande est encore ouverte dessus", m.getRoomId());
+            return m;
+        }
+        return syncRoomStatus(m, ROOM_AVAILABLE);
+    }
+
+    private boolean otherOpenRequestOnRoom(Maintenance m) {
+        return repository.existsByRoomIdAndStatusInAndIdNot(m.getRoomId(), OPEN_STATUSES, m.getId());
     }
 
     /**

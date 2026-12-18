@@ -5,6 +5,7 @@ import com.stayeasy.maintenance.enums.MaintenanceStatus;
 import com.stayeasy.maintenance.enums.MaintenanceType;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -26,4 +27,10 @@ public interface MaintenanceRepository extends JpaRepository<Maintenance, Long> 
 
     /** Demandes dont le statut de chambre n'a pas pu être envoyé à Accommodation. */
     long countByRoomSyncPendingTrue();
+
+    /**
+     * Une AUTRE demande (id différent) est-elle encore ouverte sur cette chambre ?
+     *   SELECT COUNT(*) > 0 ... WHERE room_id = ? AND status IN (?, ?) AND id <> ?
+     */
+    boolean existsByRoomIdAndStatusInAndIdNot(Long roomId, Collection<MaintenanceStatus> statuses, Long id);
 }
