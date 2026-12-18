@@ -13,6 +13,7 @@ public class NotificationMapper {
         r.setEventId(e.getEventId());
         r.setRecipientId(e.getRecipientId());
         r.setUserId(e.getRecipientId());
+        r.setRecipientRole(e.getRecipientRole());
         r.setRecipientEmail(e.getRecipientEmail());
         r.setSourceService(e.getSourceService());
         r.setType(e.getType());

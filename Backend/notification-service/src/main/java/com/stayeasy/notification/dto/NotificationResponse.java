@@ -11,6 +11,7 @@ public class NotificationResponse {
     private String eventId;
     private String recipientId;
     private String userId;
+    private String recipientRole;
     private String recipientEmail;
     private String sourceService;
     private String type;

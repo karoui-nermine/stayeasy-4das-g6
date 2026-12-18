@@ -8,10 +8,12 @@ import com.stayeasy.notification.dto.UserRecipientDto;
 import com.stayeasy.notification.entity.Notification;
 import com.stayeasy.notification.entity.NotificationStatus;
 import com.stayeasy.notification.exception.ConflictException;
+import com.stayeasy.notification.exception.ForbiddenException;
 import com.stayeasy.notification.exception.ResourceNotFoundException;
 import com.stayeasy.notification.exception.ServiceUnavailableException;
 import com.stayeasy.notification.mapper.NotificationMapper;
 import com.stayeasy.notification.repository.NotificationRepository;
+import com.stayeasy.notification.security.CurrentUser;
 import feign.FeignException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,6 +22,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -54,8 +58,39 @@ public class NotificationService {
         return list.stream().map(mapper::toResponse).toList();
     }
 
+    /** « Lister ses notifications » : uniquement celles adressées à l'utilisateur connecté. */
+    public List<NotificationResponse> findForUser(CurrentUser user) {
+        return repository.findByRecipientIdInOrderByCreatedAtDesc(user.identifiers())
+                .stream().map(mapper::toResponse).toList();
+    }
+
     public NotificationResponse findById(Long id) {
         return mapper.toResponse(getEntity(id));
+    }
+
+    /** Lecture d'une notification avec contrôle d'accès (403 si elle appartient à un autre utilisateur). */
+    public NotificationResponse findById(Long id, CurrentUser user) {
+        return mapper.toResponse(getOwned(id, user));
+    }
+
+    @Transactional
+    public NotificationResponse markAsRead(Long id, CurrentUser user) {
+        getOwned(id, user);
+        return markAsRead(id);
+    }
+
+    @Transactional
+    public NotificationResponse retry(Long id, CurrentUser user) {
+        getOwned(id, user);
+        return retry(id);
+    }
+
+    private Notification getOwned(Long id, CurrentUser user) {
+        Notification n = getEntity(id);
+        if (user != null && !user.isAdmin() && !user.owns(n.getRecipientId())) {
+            throw new ForbiddenException("Cette notification ne vous est pas adressée");
+        }
+        return n;
     }
 
     /** Scénario 1 (OpenFeign) : récupère les coordonnées et préférences d'un utilisateur depuis MS7 (User). */
@@ -107,45 +142,53 @@ public class NotificationService {
         return mapper.toResponse(dispatch(n));
     }
 
-    /** Scénario 2 (RabbitMQ) : déduplique, enregistre en PENDING puis passe à SENT (ou FAILED). */
+    /**
+     * Scénario 2 (RabbitMQ) : un événement peut produire plusieurs notifications, une par destinataire.
+     * Chaque destinataire (client, propriétaire, technicien) reçoit un message adapté à son rôle ;
+     * un rôle non concerné par l'événement ne reçoit rien. Déduplication par (eventId, destinataire, canal).
+     */
     @Transactional
     public void handleEvent(String routingKey, Map<String, Object> payload) {
         if (payload == null) return;
-        String recipientId = extractRecipientId(payload);
-        if (recipientId == null || recipientId.isBlank()) {
-            log.warn("Événement {} ignoré : aucun recipientId / userId dans le payload", routingKey);
+        Map<String, String> recipients = extractRecipients(payload);
+        if (recipients.isEmpty()) {
+            log.warn("Événement {} ignoré : aucun destinataire (userId, ownerId, technicianId) dans le payload", routingKey);
             return;
         }
-
         String eventId = payload.get("eventId") != null ? String.valueOf(payload.get("eventId")) : null;
-        UserRecipientDto recipient = resolveRecipient(recipientId, false);
-        String email = payload.get("email") != null
-                ? String.valueOf(payload.get("email"))
-                : (recipient != null ? recipient.getEmail() : null);
 
-        String channel = payload.get("channel") != null
-                ? String.valueOf(payload.get("channel")).toUpperCase()
-                : (recipient != null ? recipient.resolvePreferredChannel() : "EMAIL");
+        recipients.forEach((recipientId, role) -> {
+            EventTemplate template = buildEventTemplate(routingKey, role, payload);
+            if (template == null) {
+                log.debug("Événement {} : rien à envoyer au rôle {}", routingKey, role);
+                return;
+            }
+            UserRecipientDto recipient = resolveRecipient(recipientId, false);
+            String email = (ROLE_CLIENT.equals(role) && payload.get("email") != null)
+                    ? String.valueOf(payload.get("email"))
+                    : (recipient != null ? recipient.getEmail() : null);
+            String channel = payload.get("channel") != null
+                    ? String.valueOf(payload.get("channel")).toUpperCase()
+                    : (recipient != null ? recipient.resolvePreferredChannel() : "EMAIL");
 
-        if (eventId != null && !eventId.isBlank()
-                && repository.existsByEventIdAndRecipientIdAndChannel(eventId, recipientId, channel)) {
-            log.info("Doublon ignoré : eventId={}, recipientId={}, channel={}", eventId, recipientId, channel);
-            return;
-        }
+            if (eventId != null && !eventId.isBlank()
+                    && repository.existsByEventIdAndRecipientIdAndChannel(eventId, recipientId, channel)) {
+                log.info("Doublon ignoré : eventId={}, recipientId={}, channel={}", eventId, recipientId, channel);
+                return;
+            }
 
-        EventTemplate template = buildEventTemplate(routingKey, payload);
-
-        Notification notification = new Notification();
-        notification.setEventId(eventId);
-        notification.setRecipientId(recipientId);
-        notification.setRecipientEmail(email);
-        notification.setSourceService(template.sourceService());
-        notification.setType(template.type());
-        notification.setTitle(template.title());
-        notification.setMessage(template.message());
-        notification.setChannel(channel);
-
-        persistAndDispatch(notification);
+            Notification notification = new Notification();
+            notification.setEventId(eventId);
+            notification.setRecipientId(recipientId);
+            notification.setRecipientRole(role);
+            notification.setRecipientEmail(email);
+            notification.setSourceService(template.sourceService());
+            notification.setType(template.type());
+            notification.setTitle(template.title());
+            notification.setMessage(template.message());
+            notification.setChannel(channel);
+            persistAndDispatch(notification);
+        });
     }
 
     private Notification persistAndDispatch(Notification notification) {
@@ -191,39 +234,97 @@ public class NotificationService {
         }
     }
 
-    private String extractRecipientId(Map<String, Object> payload) {
-        for (String key : List.of("recipientId", "userId", "guestId")) {
-            Object val = payload.get(key);
-            if (val != null && !String.valueOf(val).isBlank()) {
-                return String.valueOf(val);
-            }
-        }
-        return null;
+    public static final String ROLE_CLIENT = "CLIENT";
+    public static final String ROLE_OWNER = "PROPRIETAIRE";
+    public static final String ROLE_TECH = "TECHNICIEN";
+
+    /** Destinataires de l'événement et leur rôle, dans l'ordre client → propriétaire → technicien. */
+    private Map<String, String> extractRecipients(Map<String, Object> payload) {
+        Map<String, String> recipients = new LinkedHashMap<>();
+        addFirst(recipients, payload, ROLE_CLIENT, "recipientId", "userId", "guestId", "clientId", "reportedBy");
+        addFirst(recipients, payload, ROLE_OWNER, "ownerId", "proprietaireId", "hostId");
+        addFirst(recipients, payload, ROLE_TECH, "technicianId", "technicienId", "assigneeId");
+        return recipients;
     }
 
-    private EventTemplate buildEventTemplate(String routingKey, Map<String, Object> m) {
+    private void addFirst(Map<String, String> into, Map<String, Object> payload, String role, String... keys) {
+        for (String key : keys) {
+            Object val = payload.get(key);
+            if (val != null && !String.valueOf(val).isBlank()) {
+                into.putIfAbsent(String.valueOf(val), role);
+                return;
+            }
+        }
+    }
+
+    private static String v(Map<String, Object> m, String key) {
+        Object val = m.get(key);
+        return val == null ? "—" : String.valueOf(val);
+    }
+
+    /** Message adapté au rôle du destinataire, ou null si ce rôle n'est pas concerné par l'événement. */
+    private EventTemplate buildEventTemplate(String routingKey, String role, Map<String, Object> m) {
+        String res = v(m, "reservationId");
+        String room = v(m, "roomId");
+        String maint = v(m, "maintenanceId");
         return switch (routingKey) {
-            case "reservation.confirmed" -> new EventTemplate(
-                    "reservation-service", "RESERVATION", "Réservation confirmée",
-                    "Votre réservation #" + m.get("reservationId") + " est confirmée.");
-            case "reservation.cancelled" -> new EventTemplate(
-                    "reservation-service", "RESERVATION", "Réservation annulée",
-                    "Votre réservation #" + m.get("reservationId") + " a été annulée.");
-            case "invoice.paid", "payment.completed" -> new EventTemplate(
-                    "facturation-service", "PAYMENT", "Paiement reçu",
-                    "Le paiement de la réservation #" + m.get("reservationId") + " a été accepté.");
-            case "maintenance.completed" -> new EventTemplate(
-                    "maintenance-service", "MAINTENANCE", "Intervention terminée",
-                    "L'intervention sur la chambre " + m.get("roomId") + " est terminée.");
-            case "colocation.joined" -> new EventTemplate(
-                    "colocation-service", "COLOCATION", "Colocation rejointe",
-                    "Vous avez rejoint le séjour « " + m.get("title") + " ».");
-            case "user.registered" -> new EventTemplate(
-                    "user-service", "SYSTEM", "Bienvenue sur StayEasy",
-                    "Votre compte est prêt, bon séjour !");
-            default -> new EventTemplate(
-                    "stayeasy", "SYSTEM", "Notification",
-                    "Événement " + routingKey);
+            case "reservation.confirmed" -> switch (role) {
+                case ROLE_CLIENT -> new EventTemplate("reservation-service", "RESERVATION", "Réservation confirmée",
+                        "Votre réservation #" + res + " est confirmée.");
+                case ROLE_OWNER -> new EventTemplate("reservation-service", "RESERVATION", "Nouvelle réservation",
+                        "La réservation #" + res + " a été confirmée pour la chambre " + room + ". Préparez l'accueil du voyageur.");
+                default -> null;
+            };
+            case "reservation.cancelled" -> switch (role) {
+                case ROLE_CLIENT -> new EventTemplate("reservation-service", "RESERVATION", "Réservation annulée",
+                        "Votre réservation #" + res + " a été annulée.");
+                case ROLE_OWNER -> new EventTemplate("reservation-service", "RESERVATION", "Réservation annulée par le voyageur",
+                        "La réservation #" + res + " a été annulée : les dates de la chambre " + room + " sont de nouveau disponibles.");
+                default -> null;
+            };
+            case "invoice.paid", "payment.completed" -> switch (role) {
+                case ROLE_CLIENT -> new EventTemplate("facturation-service", "PAYMENT", "Paiement confirmé",
+                        "Votre paiement pour la réservation #" + res + " a été accepté. Votre facture est disponible.");
+                case ROLE_OWNER -> new EventTemplate("facturation-service", "PAYMENT", "Paiement encaissé",
+                        "Le paiement de la réservation #" + res + (m.get("amount") != null ? " (" + m.get("amount") + " TND)" : "") + " a été reçu.");
+                default -> null;
+            };
+            case "maintenance.created" -> switch (role) {
+                case ROLE_CLIENT -> new EventTemplate("maintenance-service", "MAINTENANCE", "Signalement enregistré",
+                        "Votre signalement pour la chambre " + room + " a été transmis à l'équipe technique.");
+                case ROLE_OWNER -> new EventTemplate("maintenance-service", "MAINTENANCE", "Incident déclaré",
+                        "Un incident" + (m.get("priority") != null ? " (priorité " + m.get("priority") + ")" : "") + " a été déclaré sur la chambre " + room + ".");
+                case ROLE_TECH -> new EventTemplate("maintenance-service", "MAINTENANCE", "Nouvel incident à traiter",
+                        "Un incident est signalé sur la chambre " + room + " (intervention #" + maint + ").");
+                default -> null;
+            };
+            case "maintenance.assigned" -> switch (role) {
+                case ROLE_TECH -> new EventTemplate("maintenance-service", "MAINTENANCE", "Intervention assignée",
+                        "L'intervention #" + maint + " sur la chambre " + room + " vous a été attribuée.");
+                case ROLE_OWNER -> new EventTemplate("maintenance-service", "MAINTENANCE", "Technicien attribué",
+                        "Un technicien a été attribué à l'intervention #" + maint + " (chambre " + room + ").");
+                default -> null;
+            };
+            case "maintenance.completed" -> switch (role) {
+                case ROLE_CLIENT -> new EventTemplate("maintenance-service", "MAINTENANCE", "Intervention terminée",
+                        "L'intervention sur la chambre " + room + " est terminée.");
+                case ROLE_OWNER -> new EventTemplate("maintenance-service", "MAINTENANCE", "Chambre de nouveau disponible",
+                        "L'intervention #" + maint + " est terminée : la chambre " + room + " est de nouveau disponible à la réservation.");
+                case ROLE_TECH -> new EventTemplate("maintenance-service", "MAINTENANCE", "Intervention clôturée",
+                        "La clôture de l'intervention #" + maint + " (chambre " + room + ") a bien été enregistrée.");
+                default -> null;
+            };
+            case "colocation.joined" -> switch (role) {
+                case ROLE_CLIENT -> new EventTemplate("colocation-service", "COLOCATION", "Colocation rejointe",
+                        "Vous avez rejoint le séjour « " + v(m, "title") + " ».");
+                case ROLE_OWNER -> new EventTemplate("colocation-service", "COLOCATION", "Nouveau colocataire",
+                        "Un voyageur a rejoint le séjour partagé « " + v(m, "title") + " ».");
+                default -> null;
+            };
+            case "user.registered" -> ROLE_CLIENT.equals(role) ? new EventTemplate("user-service", "SYSTEM",
+                    "Bienvenue sur StayEasy", "Votre compte est prêt, bon séjour !") : null;
+            default -> ROLE_CLIENT.equals(role) ? new EventTemplate("stayeasy", "SYSTEM", "Notification",
+                    "Événement " + routingKey) : null;
         };
     }
 

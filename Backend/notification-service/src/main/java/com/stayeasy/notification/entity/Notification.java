@@ -30,6 +30,10 @@ public class Notification {
     @Column(name = "recipient_id", nullable = false, length = 100)
     private String recipientId;
 
+    /** Rôle du destinataire pour cet événement : CLIENT, PROPRIETAIRE ou TECHNICIEN. */
+    @Column(name = "recipient_role", length = 30)
+    private String recipientRole;
+
     @Column(name = "recipient_email", length = 180)
     private String recipientEmail;
 

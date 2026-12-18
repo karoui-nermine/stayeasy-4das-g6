@@ -1,5 +1,6 @@
 com\stayeasy\notification\entity\Notification.class
 com\stayeasy\notification\exception\GlobalExceptionHandler.class
+com\stayeasy\notification\security\CurrentUserResolver.class
 com\stayeasy\notification\controller\NotificationController.class
 com\stayeasy\notification\controller\UserMockController.class
 com\stayeasy\notification\service\SimulatedEmailSender.class
@@ -8,6 +9,7 @@ com\stayeasy\notification\exception\ResourceNotFoundException.class
 com\stayeasy\notification\service\NotificationService.class
 com\stayeasy\notification\NotificationApplication.class
 com\stayeasy\notification\entity\NotificationStatus.class
+com\stayeasy\notification\config\DemoDataLoader.class
 com\stayeasy\notification\config\OpenApiConfig.class
 com\stayeasy\notification\service\SendResult.class
 com\stayeasy\notification\dto\SendNotificationRequest.class
@@ -21,5 +23,7 @@ com\stayeasy\notification\exception\BadRequestException.class
 com\stayeasy\notification\config\RabbitConfig.class
 com\stayeasy\notification\exception\ConflictException.class
 com\stayeasy\notification\mapper\NotificationMapper.class
+com\stayeasy\notification\security\CurrentUser.class
+com\stayeasy\notification\exception\ForbiddenException.class
 com\stayeasy\notification\dto\UserRecipientDto.class
 com\stayeasy\notification\dto\NotificationResponse.class

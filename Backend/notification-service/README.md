@@ -47,6 +47,21 @@ Lancez `NotificationApplication` (`Backend/notification-service`, port `8086`).
 - **Queue** : `notification.queue`
 - **Routing keys** : `reservation.confirmed`, `reservation.cancelled`, `invoice.paid`, `payment.completed`, `maintenance.completed`, `colocation.joined`, `user.registered`
 - **Déduplication** : contrainte unique `(event_id, recipient_id, channel)`
+- **Reprises bornées** : 3 tentatives (1 s, 2 s), puis le message part dans la file d'erreur `notification.dlq` (exchange `notification.dlx`) au lieu d'être relivré en boucle
+
+## Eureka : quels services doivent apparaître ?
+
+Eureka n'affiche **que les services démarrés** qui se sont enregistrés ; il n'affiche pas les « relations ». Pour voir les services liés à Notification, lancez-les aussi :
+
+| Nom dans Eureka | Port | Lien avec Notification |
+|---|---|---|
+| `NOTIFICATION-SERVICE` | 8086 | ce service |
+| `USER` | 8087 | OpenFeign (`lb://user`) : email et préférences du destinataire |
+| `RESERVATION` | 8082 | RabbitMQ : `reservation.confirmed`, `reservation.cancelled` |
+| `FACTURATION` | 8085 | RabbitMQ : `invoice.paid` |
+| `MAINTENANCE` | 8083 | RabbitMQ : `maintenance.completed` |
+| `COLOCATION` | 8084 | RabbitMQ : `colocation.joined` |
+| `API-GATEWAY` | 9000 | route `/api/notifications/**` |
 
 ## Tester les 2 scénarios (via la Gateway)
 
@@ -82,3 +97,22 @@ curl.exe http://localhost:9000/api/notifications
 ```powershell
 mvn test
 ```
+
+## Destinataires par rôle
+
+Un événement produit **une notification par destinataire**, avec un message adapté au rôle :
+
+| Événement | Voyageur (`guestId`/`userId`) | Propriétaire (`ownerId`) | Technicien (`technicianId`) |
+|---|---|---|---|
+| `reservation.confirmed` | Réservation confirmée | Nouvelle réservation | — |
+| `reservation.cancelled` | Réservation annulée | Dates de nouveau disponibles | — |
+| `payment.completed` / `invoice.paid` | Paiement confirmé | Paiement encaissé | — |
+| `maintenance.created` | Signalement enregistré (`reportedBy`) | Incident déclaré | Nouvel incident à traiter |
+| `maintenance.assigned` | — | Technicien attribué | Intervention assignée |
+| `maintenance.completed` | Intervention terminée | Chambre de nouveau disponible | Intervention clôturée |
+| `colocation.joined` | Colocation rejointe | Nouveau colocataire | — |
+
+`GET /api/notifications` via la Gateway ne renvoie que les notifications de l'utilisateur du jeton Keycloak
+(`sub` ou `preferred_username`). `PATCH /{id}/read` et `POST /{id}/retry` renvoient **403** sur la notification
+d'un autre utilisateur. Au démarrage, un scénario de démonstration est créé pour `voyageur`, `proprio` et `tech`
+(`notification.demo-data.enabled=false` pour le désactiver).
