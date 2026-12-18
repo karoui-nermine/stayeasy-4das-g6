@@ -1,0 +1,73 @@
+{
+  "hash": "7c7f8eb7",
+  "configHash": "cfce7f5f",
+  "lockfileHash": "496ea715",
+  "browserHash": "21c2f17b",
+  "optimized": {
+    "@angular/common": {
+      "src": "../../../../../node_modules/@angular/common/fesm2022/common.mjs",
+      "file": "@angular_common.js",
+      "fileHash": "34ae2095",
+      "needsInterop": false
+    },
+    "@angular/common/http": {
+      "src": "../../../../../node_modules/@angular/common/fesm2022/http.mjs",
+      "file": "@angular_common_http.js",
+      "fileHash": "c1d4d308",
+      "needsInterop": false
+    },
+    "@angular/core": {
+      "src": "../../../../../node_modules/@angular/core/fesm2022/core.mjs",
+      "file": "@angular_core.js",
+      "fileHash": "6e692ecb",
+      "needsInterop": false
+    },
+    "@angular/forms": {
+      "src": "../../../../../node_modules/@angular/forms/fesm2022/forms.mjs",
+      "file": "@angular_forms.js",
+      "fileHash": "d6aaa9b7",
+      "needsInterop": false
+    },
+    "@angular/platform-browser": {
+      "src": "../../../../../node_modules/@angular/platform-browser/fesm2022/platform-browser.mjs",
+      "file": "@angular_platform-browser.js",
+      "fileHash": "39917bb3",
+      "needsInterop": false
+    },
+    "keycloak-js": {
+      "src": "../../../../../node_modules/keycloak-js/dist/keycloak.mjs",
+      "file": "keycloak-js.js",
+      "fileHash": "3639c27f",
+      "needsInterop": false
+    },
+    "rxjs": {
+      "src": "../../../../../node_modules/rxjs/dist/esm5/index.js",
+      "file": "rxjs.js",
+      "fileHash": "4318565c",
+      "needsInterop": false
+    },
+    "@angular/common/locales/fr": {
+      "src": "../../../../../node_modules/@angular/common/locales/fr.mjs",
+      "file": "@angular_common_locales_fr.js",
+      "fileHash": "22c601d9",
+      "needsInterop": false
+    }
+  },
+  "chunks": {
+    "chunk-KVNYU2B6": {
+      "file": "chunk-KVNYU2B6.js"
+    },
+    "chunk-R4GPJX64": {
+      "file": "chunk-R4GPJX64.js"
+    },
+    "chunk-MAOTII27": {
+      "file": "chunk-MAOTII27.js"
+    },
+    "chunk-VAKPJ5IO": {
+      "file": "chunk-VAKPJ5IO.js"
+    },
+    "chunk-TXDUYLVM": {
+      "file": "chunk-TXDUYLVM.js"
+    }
+  }
+}
