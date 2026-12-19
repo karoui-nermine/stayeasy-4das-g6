@@ -9,7 +9,7 @@ interface Stay { name: string; place: string; kind: string; price: number; ratin
 interface Destination { name: string; hint: string; count: number; img: string; }
 
 /**
- * Page d'accueil publique : affichée aux visiteurs non connectés.
+ * Page d'accueil publique affichée aux visiteurs non connectés, avant l'authentification StayEasy.
  * Tous les boutons d'action (rechercher, réserver, rejoindre…) envoient vers la connexion / l'inscription.
  */
 @Component({

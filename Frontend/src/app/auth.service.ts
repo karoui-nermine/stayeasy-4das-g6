@@ -100,14 +100,22 @@ export class AuthService {
 
   private async authenticate(path: string, body: unknown): Promise<void> {
     let response: Response;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 10000);
     try {
       response = await fetch(`${AUTH_API}${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
+        signal: controller.signal,
       });
     } catch {
-      throw new Error('Le service User est indisponible. Vérifiez que l’API Gateway est démarrée.');
+      if (controller.signal.aborted) {
+        throw new Error('AUTH_TIMEOUT');
+      }
+      throw new Error('AUTH_UNAVAILABLE');
+    } finally {
+      window.clearTimeout(timeout);
     }
 
     const payload = await response.json() as Partial<AuthResponse> & { error?: string };

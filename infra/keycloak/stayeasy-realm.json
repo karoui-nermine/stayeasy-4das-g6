@@ -24,10 +24,14 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": true,
       "redirectUris": [
-        "http://localhost:3000/*"
+        "http://localhost:3000/*",
+        "http://localhost:4300/*",
+        "http://127.0.0.1:4300/*"
       ],
       "webOrigins": [
-        "*"
+        "http://localhost:3000",
+        "http://localhost:4300",
+        "http://127.0.0.1:4300"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256"

@@ -1,10 +1,10 @@
 :host {
-  --purple: #4a2566;
-  --purple-light: #9b59b6;
-  --turquoise: #26a69a;
-  --text: #352344;
-  --muted: #796b86;
-  --line: #eadcf0;
+  --purple: var(--violet, #4a2766);
+  --purple-light: var(--orchid, #9b5fb0);
+  --turquoise: var(--turq, #2a9d9f);
+  --text: var(--ink, #17111f);
+  --muted: var(--text-soft, #8d859a);
+  --line: #ece7f1;
   --pending-bg: #fdf0cf;
   --pending-text: #a86a00;
   --confirmed-bg: #d9f4f0;
@@ -12,7 +12,7 @@
   display: block;
   min-width: 0;
   color: var(--text);
-  font-family: 'DM Sans', sans-serif;
+  font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
 }
 
 .reservations-page {
@@ -20,9 +20,10 @@
   padding: clamp(18px, 2.4vw, 36px);
   border-radius: 28px;
   background:
-    radial-gradient(ellipse at 2% 2%, rgba(251, 224, 240, .82), transparent 40%),
-    radial-gradient(ellipse at 98% 90%, rgba(216, 245, 237, .9), transparent 42%),
-    linear-gradient(135deg, #fbf3fa 0%, #f5eff8 48%, #eff8f5 100%);
+    radial-gradient(ellipse at 2% 2%, #f3ecf8 0, transparent 38%),
+    radial-gradient(ellipse at 98% 90%, #e3f4f4 0, transparent 42%),
+    linear-gradient(135deg, #fbf9fc 0%, #f7f5fa 52%, #f2f9f8 100%);
+  animation: booking-rise .45s ease both;
 }
 
 .page-head,
@@ -56,6 +57,7 @@
 }
 
 .hero-banner {
+  position: relative;
   display: flex;
   align-items: center;
   min-height: 238px;
@@ -64,14 +66,33 @@
   overflow: hidden;
   border-radius: 32px;
   color: #fff;
-  background-image:
-    linear-gradient(105deg, rgba(74, 37, 102, .96), rgba(75, 58, 112, .82) 52%, rgba(38, 166, 154, .7)),
-    url('/assets/images/banner.jpg');
-  background-position: center;
-  background-size: cover;
-  box-shadow: 0 18px 38px rgba(74, 37, 102, .16);
+  isolation: isolate;
+  background:
+    radial-gradient(circle at 82% 18%, #ffffff29 0 2px, transparent 3px 100%),
+    radial-gradient(ellipse at 82% 110%, #5fd0cd80 0 25%, transparent 25.5%),
+    linear-gradient(112deg, #4a2766 0%, #5d3380 53%, #2a9d9f 100%);
+  box-shadow: 0 18px 38px #4a276626;
 }
 
+.hero-banner::after {
+  position: absolute;
+  z-index: -1;
+  right: 7%;
+  bottom: -44%;
+  display: grid;
+  width: 280px;
+  height: 280px;
+  place-items: start center;
+  border: 1px solid #ffffff36;
+  border-radius: 50%;
+  color: #ffffff3b;
+  content: '⌂';
+  font-size: 190px;
+  line-height: 1.15;
+  animation: booking-float 5s ease-in-out infinite;
+}
+
+.hero-banner > div { position: relative; z-index: 1; }
 .hero-banner h2 {
   max-width: 700px;
   margin: 0 0 8px;
@@ -114,7 +135,7 @@
 .btn:focus-visible,
 .filter-chip:focus-visible,
 .field input:focus-visible {
-  outline: 3px solid rgba(155, 89, 182, .42);
+  outline: 3px solid #9b5fb06b;
   outline-offset: 3px;
 }
 
@@ -133,7 +154,7 @@
   background: var(--turquoise);
   color: #fff;
   font-size: 16px;
-  box-shadow: 0 8px 18px rgba(38, 166, 154, .18);
+  box-shadow: 0 8px 18px #2a9d9f30;
 }
 
 .btn-teal:hover:not(:disabled) { background: #208f85; }
@@ -166,7 +187,7 @@
   border: 1px solid rgba(255, 255, 255, .85);
   border-radius: 28px;
   background: #fff;
-  box-shadow: 0 14px 30px rgba(74, 37, 102, .09);
+  box-shadow: 0 14px 30px #4a276617;
 }
 
 .stat-icon {
@@ -191,7 +212,7 @@
   border: 1px solid rgba(255, 255, 255, .9);
   border-radius: 30px;
   background: #fff;
-  box-shadow: 0 14px 36px rgba(74, 37, 102, .09);
+  box-shadow: 0 14px 36px #4a276617;
 }
 
 .section-heading { align-items: flex-start; margin-bottom: 24px; }
@@ -219,6 +240,8 @@
 }
 
 .form-story {
+  position: relative;
+  isolation: isolate;
   display: flex;
   min-height: 475px;
   align-items: flex-end;
@@ -226,15 +249,31 @@
   overflow: hidden;
   border-radius: 26px;
   color: #fff;
-  background-image:
-    linear-gradient(180deg, rgba(42, 34, 75, .1) 0%, rgba(42, 34, 75, .45) 42%, rgba(42, 34, 75, .96) 100%),
-    url('/assets/images/reservation-form.jpg');
-  background-position: center;
-  background-size: cover;
+  background:
+    radial-gradient(ellipse at 75% 15%, #5fd0cd70, transparent 34%),
+    radial-gradient(ellipse at 90% 48%, #9b5fb04d, transparent 42%),
+    linear-gradient(155deg, #2e1a42 5%, #4a2766 58%, #216f75 100%);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12);
 }
 
 .story-copy { max-width: 330px; }
+.form-story::after {
+  position: absolute;
+  z-index: -1;
+  top: 28px;
+  right: 24px;
+  display: grid;
+  width: 92px;
+  height: 92px;
+  place-items: center;
+  border: 1px solid #ffffff55;
+  border-radius: 28px;
+  color: #ffffffc9;
+  content: '✦';
+  font-size: 46px;
+  transform: rotate(12deg);
+  animation: booking-float 4s ease-in-out infinite;
+}
 .story-kicker { font-size: 11px; font-weight: 800; letter-spacing: .14em; }
 .story-copy h3 { margin: 10px 0 12px; font-size: 24px; line-height: 1.2; }
 .story-copy ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -262,7 +301,7 @@
 
 .input-wrap:focus-within {
   border-color: var(--purple-light);
-  box-shadow: 0 0 0 4px rgba(155, 89, 182, .13);
+  box-shadow: 0 0 0 4px #9b5fb024;
 }
 
 .input-wrap > span { flex: 0 0 auto; font-size: 18px; }
@@ -348,13 +387,13 @@
   border: 1px solid #f0e8f3;
   border-radius: 27px;
   background: #fff;
-  box-shadow: 0 12px 26px rgba(74, 37, 102, .1);
+  box-shadow: 0 12px 26px #4a27661a;
   transition: transform .2s ease, box-shadow .2s ease;
 }
 
 .reservation-card:hover {
   transform: translateY(-5px);
-  box-shadow: 0 20px 34px rgba(74, 37, 102, .17);
+  box-shadow: 0 20px 34px #4a27662b;
 }
 
 .reservation-photo {
@@ -364,7 +403,7 @@
   align-items: flex-end;
   padding: 15px;
   overflow: hidden;
-  background: linear-gradient(125deg, #9b59b6, #26a69a);
+  background: linear-gradient(125deg, #9b5fb0, #2a9d9f);
 }
 
 .reservation-photo img {
@@ -465,6 +504,8 @@
   animation: spin .75s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+@keyframes booking-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes booking-float { 50% { transform: translateY(-9px) rotate(12deg); } }
 .empty-icon { margin-bottom: 9px; font-size: 38px; }
 .empty-state h3 { margin: 0 0 6px; color: var(--purple); font-size: 23px; }
 .empty-state p { margin: 0 0 18px; }
