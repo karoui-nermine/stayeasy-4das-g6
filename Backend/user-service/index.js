@@ -4,7 +4,10 @@ const ROLES = ['VOYAGEUR_ETUDIANT', 'PROPRIETAIRE', 'EQUIPE_TECHNIQUE'], STATUTS
 const pool = new Pool({ connectionString: process.env.DB_URL || 'postgresql://stayeasy:stayeasy@localhost:5432/user_db' });
 const app = express(); app.use(express.json());
 let channel = null;
-const wrap = f => (q, s) => f(q, s).catch(e => { console.error(e); s.status(500).json({ error: e.message }); });
+const wrap = f => (q, s) => f(q, s).catch(e => {
+  console.error('User-service request failed:', e);
+  s.status(500).json({ error: 'Erreur interne du service utilisateur' });
+});
 const one = async (id) => (await pool.query('SELECT * FROM users WHERE id=$1', [id])).rows[0];
 const view = u => ({ id: u.id, keycloakId: u.keycloak_id, nom: u.nom, prenom: u.prenom, email: u.email, telephone: u.telephone, role: u.role, statut: u.statut, dateInscription: u.date_inscription });
 
@@ -14,7 +17,15 @@ app.post('/api/users', wrap(async (q, s) => {
   if (!b.keycloakId || !b.email || !ROLES.includes(b.role)) return s.status(400).json({ error: 'Données invalides' });
   if ((await pool.query('SELECT 1 FROM users WHERE keycloak_id=$1', [b.keycloakId])).rowCount) return s.status(409).json({ error: 'Utilisateur existant' });
   const r = await pool.query('INSERT INTO users(keycloak_id,nom,prenom,email,telephone,role) VALUES($1,$2,$3,$4,$5,$6) RETURNING *', [b.keycloakId, b.nom, b.prenom, b.email, b.telephone, b.role]);
-  if (channel) channel.publish('stayeasy.events', 'user.registered', Buffer.from(JSON.stringify({ userId: b.keycloakId, email: b.email, role: b.role })), { contentType: 'application/json' });
+  if (channel) {
+    try {
+      channel.publish('stayeasy.events', 'user.registered', Buffer.from(JSON.stringify({ userId: b.keycloakId, email: b.email, role: b.role })), { contentType: 'application/json' });
+    } catch (e) {
+      console.error('Unable to publish user.registered event:', e);
+    }
+  } else {
+    console.warn('user.registered event was not published because RabbitMQ is unavailable');
+  }
   s.status(201).json(view(r.rows[0]));
 }));
 app.get('/api/users/keycloak/:kid', wrap(async (q, s) => { const u = (await pool.query('SELECT * FROM users WHERE keycloak_id=$1', [q.params.kid])).rows[0]; u ? s.json(view(u)) : s.sendStatus(404); }));

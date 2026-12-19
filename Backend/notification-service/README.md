@@ -25,10 +25,10 @@ Dans IntelliJ (avec JDK 17) ou en ligne de commande :
 1. Lancez `EurekaApplication` (`infra/eureka-server`, port `8761`).
 2. Lancez `GatewayApplication` (`infra/api-gateway`, port `9000`).
 
-### 3. Démarrer `notification-service` (`8086`)
+### 3. Démarrer `user-service` (`8087`) puis `notification-service` (`8086`)
 Lancez `NotificationApplication` (`Backend/notification-service`, port `8086`).
 - Vérifiez dans le dashboard Eureka (`http://localhost:8761`) que **`NOTIFICATION-SERVICE`** apparaît **`UP`**.
-- *(Si `user-service` MS7 n'est pas lancé, `notification-service` utilise automatiquement son mock temporaire intégré.)*
+- Le destinataire est résolu via Eureka (`USER`). Le mock de développement est désactivé par défaut ; activez `USER_MOCK_FALLBACK=true` uniquement si vous souhaitez tester sans MS7.
 
 ## Endpoints REST (via Gateway `http://localhost:9000`)
 
@@ -112,7 +112,7 @@ Un événement produit **une notification par destinataire**, avec un message ad
 | `maintenance.completed` | Intervention terminée | Chambre de nouveau disponible | Intervention clôturée |
 | `colocation.joined` | Colocation rejointe | Nouveau colocataire | — |
 
-`GET /api/notifications` via la Gateway ne renvoie que les notifications de l'utilisateur du jeton Keycloak
+Les appels API via la Gateway exigent un jeton Keycloak valide. `GET /api/notifications` ne renvoie que les notifications de l'utilisateur du jeton
 (`sub` ou `preferred_username`). `PATCH /{id}/read` et `POST /{id}/retry` renvoient **403** sur la notification
 d'un autre utilisateur. Au démarrage, un scénario de démonstration est créé pour `voyageur`, `proprio` et `tech`
 (`notification.demo-data.enabled=false` pour le désactiver).
