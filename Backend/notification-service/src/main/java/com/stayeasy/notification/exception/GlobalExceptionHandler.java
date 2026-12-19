@@ -1,5 +1,6 @@
 package com.stayeasy.notification.exception;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -21,6 +22,11 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 
+    @ExceptionHandler(ForbiddenException.class)
+    public ResponseEntity<ErrorResponse> forbidden(ForbiddenException e) {
+        return build(HttpStatus.FORBIDDEN, e.getMessage());
+    }
+
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<ErrorResponse> conflict(ConflictException e) {
         return build(HttpStatus.CONFLICT, e.getMessage());
@@ -29,6 +35,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ServiceUnavailableException.class)
     public ResponseEntity<ErrorResponse> unavailable(ServiceUnavailableException e) {
         return build(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
+    }
+
+    /** Doublon (event_id, recipient_id, channel) inséré en parallèle : contrainte unique uk_notification_dedup. */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> duplicate(DataIntegrityViolationException e) {
+        return build(HttpStatus.CONFLICT, "Notification déjà traitée pour cet événement");
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
