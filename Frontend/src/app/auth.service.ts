@@ -1,5 +1,33 @@
 import { Injectable } from '@angular/core';
-import Keycloak from 'keycloak-js';
+
+export interface RegisterRequest {
+  nom: string;
+  prenom: string;
+  email: string;
+  telephone: string;
+  password: string;
+}
+
+interface TokenClaims {
+  sub?: string;
+  iss?: string;
+  aud?: string;
+  exp?: number;
+  email?: string;
+  preferred_username?: string;
+  given_name?: string;
+  family_name?: string;
+  realm_access?: { roles?: string[] };
+}
+
+interface AuthResponse {
+  accessToken: string;
+  tokenType: 'Bearer';
+  expiresIn: number;
+}
+
+const TOKEN_STORAGE_KEY = 'stayeasy.accessToken';
+const AUTH_API = 'http://localhost:9000/api/auth';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -7,44 +35,112 @@ export class AuthService {
     ['localhost', '127.0.0.1'].includes(window.location.hostname) &&
     window.location.port === '4300' &&
     new URLSearchParams(window.location.search).get('auth') === 'off';
-  private client = new Keycloak({
-    url: 'http://localhost:8180',
-    realm: 'stayeasy',
-    clientId: 'stayeasy-frontend'
-  });
+  private claims: TokenClaims | null = null;
   initialized = false;
 
   async init(): Promise<void> {
     if (this.initialized) return;
-    if (this.localPreview) {
-      this.initialized = true;
-      return;
-    }
-    // check-sso : le visiteur non connecté voit la page d'accueil publique au lieu d'être redirigé vers Keycloak.
-    await this.client.init({ onLoad: 'check-sso', pkceMethod: 'S256', checkLoginIframe: false });
     this.initialized = true;
+    if (this.localPreview) return;
+
+    const storedToken = sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!storedToken) return;
+    try {
+      const claims = this.decodeClaims(storedToken);
+      if (claims.iss !== 'stayeasy-user-service' || claims.aud !== 'stayeasy-api' ||
+          typeof claims.exp !== 'number' || claims.exp <= Date.now() / 1000) {
+        this.clearSession();
+        return;
+      }
+      this.claims = claims;
+    } catch {
+      this.clearSession();
+    }
   }
+
   get localPreviewMode(): boolean { return this.localPreview; }
-  get authenticated(): boolean { return this.localPreview || !!this.client.authenticated; }
-  async login(): Promise<void> {
-    if (!this.localPreview) await this.client.login({ redirectUri: window.location.origin + '/' });
-  }
-  async register(): Promise<void> {
-    if (!this.localPreview) await this.client.register({ redirectUri: window.location.origin + '/' });
-  }
-  get token(): string | undefined { return this.client.token; }
-  get username(): string { return this.localPreview ? 'Démo locale' : this.client.tokenParsed?.['preferred_username'] ?? 'Utilisateur'; }
-  get roles(): string[] { return this.client.tokenParsed?.['realm_access']?.['roles'] ?? []; }
+  get authenticated(): boolean { return this.localPreview || this.isTokenValid(); }
+  get token(): string | undefined { return this.authenticated && !this.localPreview ? sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? undefined : undefined; }
+  get subject(): string | undefined { return this.claims?.sub; }
+  get email(): string | undefined { return this.claims?.email; }
+  get givenName(): string | undefined { return this.claims?.given_name; }
+  get familyName(): string | undefined { return this.claims?.family_name; }
+  get username(): string { return this.localPreview ? 'Démo locale' : this.claims?.preferred_username ?? this.email ?? 'Utilisateur'; }
+  get roles(): string[] { return this.claims?.realm_access?.roles ?? []; }
+
   hasRole(role: string): boolean { return this.roles.includes(role); }
-  /** Libellé du rôle métier StayEasy de l'utilisateur connecté. */
+
   get roleLabel(): string {
+    if (this.hasRole('ADMIN')) return 'Administrateur';
     if (this.hasRole('PROPRIETAIRE')) return 'Propriétaire';
     if (this.hasRole('EQUIPE_TECHNIQUE')) return 'Équipe technique';
     if (this.hasRole('VOYAGEUR_ETUDIANT')) return 'Voyageur / Étudiant';
     return 'Utilisateur';
   }
-  async logout(): Promise<void> {
-    if (!this.localPreview) await this.client.logout({ redirectUri: window.location.origin });
+
+  async login(email: string, password: string): Promise<void> {
+    await this.authenticate('/login', { email, password });
   }
-  async refresh(): Promise<void> { if (this.initialized && this.client.authenticated) await this.client.updateToken(30); }
+
+  async register(request: RegisterRequest): Promise<void> {
+    await this.authenticate('/register', request);
+  }
+
+  async logout(): Promise<void> {
+    this.clearSession();
+  }
+
+  async refresh(): Promise<void> {
+    if (this.localPreview) return;
+    if (this.claims && !this.isTokenValid()) {
+      this.clearSession();
+      throw new Error('Votre session a expiré. Reconnectez-vous.');
+    }
+  }
+
+  private async authenticate(path: string, body: unknown): Promise<void> {
+    let response: Response;
+    try {
+      response = await fetch(`${AUTH_API}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new Error('Le service User est indisponible. Vérifiez que l’API Gateway est démarrée.');
+    }
+
+    const payload = await response.json() as Partial<AuthResponse> & { error?: string };
+    if (!response.ok) throw new Error(payload.error || 'Échec de l’authentification.');
+    if (typeof payload.accessToken !== 'string' || payload.tokenType !== 'Bearer') {
+      throw new Error('Réponse d’authentification invalide.');
+    }
+
+    const claims = this.decodeClaims(payload.accessToken);
+    if (claims.iss !== 'stayeasy-user-service' || claims.aud !== 'stayeasy-api' ||
+        typeof claims.exp !== 'number' || claims.exp <= Date.now() / 1000) {
+      throw new Error('Le service User a renvoyé un jeton invalide.');
+    }
+
+    sessionStorage.setItem(TOKEN_STORAGE_KEY, payload.accessToken);
+    this.claims = claims;
+    this.initialized = true;
+  }
+
+  private isTokenValid(): boolean {
+    return typeof this.claims?.exp === 'number' && this.claims.exp > Date.now() / 1000;
+  }
+
+  private decodeClaims(token: string): TokenClaims {
+    const parts = token.split('.');
+    if (parts.length !== 3) throw new Error('Invalid JWT');
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=');
+    return JSON.parse(atob(padded)) as TokenClaims;
+  }
+
+  private clearSession(): void {
+    sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    this.claims = null;
+  }
 }

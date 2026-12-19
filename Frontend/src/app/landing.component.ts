@@ -1,7 +1,6 @@
-import { AfterViewInit, Component, ElementRef, OnDestroy } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, EventEmitter, OnDestroy, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { AuthService } from './auth.service';
 
 /** Photo Unsplash (licence Unsplash, usage libre) redimensionnée par le CDN. */
 const img = (id: string, w = 1200) => `https://images.unsplash.com/photo-${id}?w=${w}&q=75&auto=format&fit=crop`;
@@ -10,7 +9,7 @@ interface Stay { name: string; place: string; kind: string; price: number; ratin
 interface Destination { name: string; hint: string; count: number; img: string; }
 
 /**
- * Page d'accueil publique : affichée aux visiteurs non connectés, avant la page d'authentification Keycloak.
+ * Page d'accueil publique : affichée aux visiteurs non connectés.
  * Tous les boutons d'action (rechercher, réserver, rejoindre…) envoient vers la connexion / l'inscription.
  */
 @Component({
@@ -29,8 +28,8 @@ interface Destination { name: string; hint: string; count: number; img: string; 
         <a href="#comment">Comment ça marche</a>
       </div>
       <div class="nav-cta">
-        <button class="ghost" (click)="auth.login()">Se connecter</button>
-        <button class="pill" (click)="auth.register()">Créer un compte</button>
+        <button class="ghost" (click)="loginRequested.emit()">Se connecter</button>
+        <button class="pill" (click)="registerRequested.emit()">Créer un compte</button>
       </div>
     </nav>
 
@@ -49,7 +48,7 @@ interface Destination { name: string; hint: string; count: number; img: string; 
         </h1>
         <p>Des lieux calmes, des hôtes chaleureux et des voyageurs avec qui partager le séjour. Réservez en quelques clics.</p>
 
-        <form class="search" (ngSubmit)="auth.login()">
+        <form class="search" (ngSubmit)="loginRequested.emit()">
           <label><span>Destination</span>
             <select [(ngModel)]="where" name="where"><option *ngFor="let d of destinations">{{d.name}}</option></select></label>
           <label><span>Arrivée</span><input type="date" [(ngModel)]="from" name="from"></label>
@@ -86,7 +85,7 @@ interface Destination { name: string; hint: string; count: number; img: string; 
         <p>De la mer turquoise au calme du désert, choisissez l'ambiance de votre séjour.</p>
       </div>
       <div class="dest-grid">
-        <button *ngFor="let d of destinations; let i = index" class="dest reveal" [class.big]="i === 0" [style.transition-delay.ms]="i * 90" (click)="auth.login()">
+        <button *ngFor="let d of destinations; let i = index" class="dest reveal" [class.big]="i === 0" [style.transition-delay.ms]="i * 90" (click)="loginRequested.emit()">
           <img [src]="d.img" [alt]="d.name" loading="lazy">
           <span class="dest-info"><b>{{d.name}}</b><small>{{d.hint}}</small></span>
           <span class="dest-count">{{d.count}} séjours</span>
@@ -115,11 +114,11 @@ interface Destination { name: string; hint: string; count: number; img: string; 
           <div class="stay-body">
             <div class="row"><b>{{s.name}}</b><span class="rate">★ {{s.rating | number:'1.1-1'}}</span></div>
             <small>{{s.place}} · {{s.kind}}</small>
-            <div class="row sfoot"><span><b>{{s.price}} TND</b> / nuit</span><button class="book" (click)="auth.login()">Réserver</button></div>
+            <div class="row sfoot"><span><b>{{s.price}} TND</b> / nuit</span><button class="book" (click)="loginRequested.emit()">Réserver</button></div>
           </div>
         </article>
       </div>
-      <p class="likes reveal" *ngIf="likedCount">❤ {{likedCount}} séjour{{likedCount > 1 ? 's' : ''}} en favori — <a (click)="auth.register()">créez un compte</a> pour les retrouver.</p>
+      <p class="likes reveal" *ngIf="likedCount">❤ {{likedCount}} séjour{{likedCount > 1 ? 's' : ''}} en favori — <a (click)="registerRequested.emit()">créez un compte</a> pour les retrouver.</p>
     </section>
 
     <!-- ================= Roue des escapades ================= -->
@@ -133,7 +132,7 @@ interface Destination { name: string; hint: string; count: number; img: string; 
           <div class="prize" *ngIf="result && !spinning">
             <span>🎉 Destination : <b>{{result.name}}</b></span>
             <span>Code : <code>{{result.code}}</code> · -{{result.off}}%</span>
-            <button class="link" (click)="auth.register()">Utiliser mon code →</button>
+            <button class="link" (click)="registerRequested.emit()">Utiliser mon code →</button>
           </div>
         </div>
         <div class="wheel-box reveal">
@@ -180,8 +179,8 @@ interface Destination { name: string; hint: string; count: number; img: string; 
         <h2>Prêt à prendre le temps<br>de vous ressourcer ?</h2>
         <p>Créez votre compte gratuitement et réservez votre premier séjour dès aujourd'hui.</p>
         <div class="cta-btns">
-          <button class="pill big" (click)="auth.register()">Commencer le voyage ✈</button>
-          <button class="ghost light" (click)="auth.login()">J'ai déjà un compte</button>
+          <button class="pill big" (click)="registerRequested.emit()">Commencer le voyage ✈</button>
+          <button class="ghost light" (click)="loginRequested.emit()">J'ai déjà un compte</button>
         </div>
       </div>
     </section>
@@ -402,7 +401,10 @@ interface Destination { name: string; hint: string; count: number; img: string; 
   `],
 })
 export class LandingComponent implements AfterViewInit, OnDestroy {
-  constructor(public auth: AuthService, private host: ElementRef<HTMLElement>) {}
+  @Output() loginRequested = new EventEmitter<void>();
+  @Output() registerRequested = new EventEmitter<void>();
+
+  constructor(private host: ElementRef<HTMLElement>) {}
 
   heroImgs = [img('1507525428034-b723cf961d3e', 1800), img('1566073771259-6a8506099945', 1800), img('1523217582562-09d0def993a6', 1800)];
   ctaImg = img('1520250497591-112f2f40a3f4', 1600);

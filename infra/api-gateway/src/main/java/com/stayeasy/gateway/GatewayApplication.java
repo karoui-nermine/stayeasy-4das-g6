@@ -46,6 +46,8 @@ public class GatewayApplication {
                         .uri("lb://notification-service"))
                 .route("user", r -> r.path("/api/users", "/api/users/**")
                         .uri("lb://user"))
+                .route("user-auth", r -> r.path("/api/auth/**")
+                        .uri("lb://user"))
                 .build();
     }
 }

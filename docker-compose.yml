@@ -15,20 +15,17 @@ services:
     image: rabbitmq:3.13-management
     ports: ["5672:5672","15672:15672"]
     healthcheck: { test: ["CMD","rabbitmq-diagnostics","-q","ping"], interval: 10s, retries: 20 }
-  keycloak:
-    image: quay.io/keycloak/keycloak:24.0
-    command: start-dev --import-realm
-    environment: { KEYCLOAK_ADMIN: admin, KEYCLOAK_ADMIN_PASSWORD: admin }
-    ports: ["8180:8080"]
-    volumes: ["./infra/keycloak/stayeasy-realm.json:/opt/keycloak/data/import/stayeasy-realm.json"]
   eureka:
     build: ./infra/eureka-server
     ports: ["8761:8761"]
   api-gateway:
     build: ./infra/api-gateway
     ports: ["9000:9000"]
-    environment: { EUREKA_URL: "http://eureka:8761/eureka", KEYCLOAK_ISSUER: "http://localhost:8180/realms/stayeasy", KEYCLOAK_JWK: "http://keycloak:8080/realms/stayeasy/protocol/openid-connect/certs", GATEWAY_SECURITY_ENABLED: "true" }
-    depends_on: [eureka, keycloak]
+    environment:
+      EUREKA_URL: "http://eureka:8761/eureka"
+      JWT_SECRET: "${JWT_SECRET:-stayeasy-local-development-secret-change-me}"
+      GATEWAY_SECURITY_ENABLED: "true"
+    depends_on: [eureka, user-service]
   accommodation-service:
     build: ./Backend/accommodation-service
     ports: ["8081:8081"]
@@ -72,7 +69,14 @@ services:
   notification-service:
     build: ./Backend/notification-service
     ports: ["8086:8086"]
-    environment: { DB_URL: "jdbc:mysql://mysql:3306/notification_db?allowPublicKeyRetrieval=true&useSSL=false", DB_PASSWORD: "root", EUREKA_URL: "http://eureka:8761/eureka", RABBIT_HOST: rabbitmq, USER_MOCK_ENABLED: "false", USER_MOCK_FALLBACK: "false" }
+    environment:
+      DB_URL: "jdbc:mysql://mysql:3306/notification_db?allowPublicKeyRetrieval=true&useSSL=false"
+      DB_PASSWORD: "root"
+      EUREKA_URL: "http://eureka:8761/eureka"
+      RABBIT_HOST: rabbitmq
+      USER_MOCK_ENABLED: "false"
+      USER_MOCK_FALLBACK: "false"
+      INTERNAL_API_TOKEN: "${INTERNAL_API_TOKEN:-stayeasy-internal-development-token-change-me}"
     depends_on:
       mysql: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
@@ -81,7 +85,13 @@ services:
   user-service:
     build: ./Backend/user-service
     ports: ["8087:8087"]
-    environment: { DB_URL: "postgresql://stayeasy:stayeasy@postgres:5432/user_db", RABBIT_URL: "amqp://guest:guest@rabbitmq:5672", EUREKA_HOST: eureka, EUREKA_INSTANCE_HOST: user-service }
+    environment:
+      DB_URL: "postgresql://stayeasy:stayeasy@postgres:5432/user_db"
+      RABBIT_URL: "amqp://guest:guest@rabbitmq:5672"
+      EUREKA_HOST: eureka
+      EUREKA_INSTANCE_HOST: user-service
+      JWT_SECRET: "${JWT_SECRET:-stayeasy-local-development-secret-change-me}"
+      INTERNAL_API_TOKEN: "${INTERNAL_API_TOKEN:-stayeasy-internal-development-token-change-me}"
     depends_on:
       postgres: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
