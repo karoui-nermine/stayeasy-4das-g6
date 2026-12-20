@@ -103,12 +103,12 @@ Publier un événement lorsqu'un utilisateur rejoint un séjour partagé afin qu
 
 ### Fonctionnement
 
-1. Un utilisateur rejoint un séjour partagé.
-2. Colocation enregistre le participant.
-3. `EventPublisher` publie l'événement `colocation.joined`.
-4. RabbitMQ reçoit et route le message.
-5. Notification consomme l'événement.
-6. Une notification est créée et enregistrée dans MySQL.
+1. Un voyageur soumet une demande avec `POST /api/v1/shared-stays/{id}/join-requests`.
+2. L'organisateur approuve la demande avec `PATCH /api/v1/join-requests/{requestId}` et `{"decision":"APPROVE"}`.
+3. Colocation ajoute le membre accepté et met à jour le nombre de participants dans une transaction.
+4. Après l'approbation, `EventPublisher` publie l'événement `colocation.joined`.
+5. RabbitMQ route le message vers `notification.queue`, que Notification consomme.
+6. Notification crée une notification in-app pour le voyageur accepté.
 
 ### Exemple de message publié
 
@@ -120,34 +120,7 @@ Publier un événement lorsqu'un utilisateur rejoint un séjour partagé afin qu
 }
 ```
 
-### Validation
-
-Requête exécutée :
-
-```powershell
-$body = @{ userId = "user-test-03" } | ConvertTo-Json
-
-Invoke-RestMethod -Method Post `
-  -Uri "http://localhost:8084/api/v1/shared-stays/1/join" `
-  -ContentType "application/json" `
-  -Body $body
-```
-
-Résultat : le nombre de participants est passé de 1 à 2.
-
-Notification obtenue dans le microservice Notification :
-
-```text
-userId  : user-test-03
-type    : COLOCATION
-title   : Colocation rejointe
-channel : IN_APP
-status  : SENT
-```
-
-**Résultat : VALIDÉ**
-
-La publication et le traitement de l'événement RabbitMQ fonctionnent.
+L'événement est désormais publié à l'approbation, et non à la soumission de la demande. La validation de bout en bout de cette nouvelle séquence reste à refaire avec Keycloak, MySQL et RabbitMQ démarrés.
 
 ## 6. Endpoints REST
 
@@ -155,9 +128,21 @@ Les endpoints principaux du microservice Colocation comprennent :
 
 | Méthode | Endpoint | Description |
 |---|---|---|
-| GET | `/api/v1/shared-stays` | Consulter les séjours |
-| POST | `/api/v1/shared-stays` | Créer un séjour |
-| POST | `/api/v1/shared-stays/{id}/join` | Rejoindre un séjour |
+| GET | `/api/v1/shared-stays` | Lister les séjours ouverts avec filtres et pagination |
+| GET | `/api/v1/shared-stays/mine` | Lister mes séjours |
+| POST / PUT | `/api/v1/shared-stays[/{id}]` | Créer ou modifier un séjour |
+| PATCH | `/api/v1/shared-stays/{id}/status` | Fermer ou annuler un séjour |
+| POST | `/api/v1/shared-stays/{id}/join-requests` | Demander à rejoindre |
+| GET / PATCH / DELETE | `/api/v1/shared-stays/{id}/join-requests`, `/api/v1/join-requests/{requestId}` | Consulter, décider ou annuler une demande |
+| GET / DELETE | `/api/v1/shared-stays/{id}/members`, `/api/v1/shared-stays/{id}/membership` | Lister les membres ou quitter le groupe |
+| GET / POST / PUT / DELETE | `/api/v1/activities` | Gérer les activités |
+| GET / POST / DELETE | `/api/v1/activities/{id}/participants` | Gérer les inscriptions aux activités |
+| GET / POST / PUT / PATCH / DELETE | `/api/v1/votes` | Gérer les votes et leurs statuts |
+| PUT / GET | `/api/v1/votes/{id}/ballot`, `/api/v1/votes/{id}/results` | Voter et consulter les résultats |
+| GET / POST / PUT / DELETE | `/api/v1/feedback` | Gérer les avis |
+| POST | `/api/v1/matching/calculate` | Calculer un score de compatibilité |
+
+Toutes les routes métier requièrent un jeton Keycloak. Les identifiants utilisateur sont lus dans le jeton et ne sont pas acceptés dans les corps de requête.
 
 ## 7. Vérification du service
 
@@ -175,18 +160,8 @@ Le service doit retourner :
 }
 ```
 
-Les composants suivants ont été vérifiés :
-- MySQL : UP
-- Eureka Discovery Client : UP
-- RabbitMQ : UP
+Le healthcheck doit être relancé avec MySQL, Eureka et RabbitMQ démarrés pour confirmer l'état d'exécution.
 
 ## 8. Conclusion
 
-Le microservice Colocation a été testé avec succès.
-
-Les deux mécanismes de communication ont été validés :
-
-- OpenFeign : communication synchrone avec Accommodation.
-- RabbitMQ : communication asynchrone avec Notification.
-
-Le microservice est opérationnel et intégré dans l'architecture distribuée de StayEasy.
+Les contrats backend sont implémentés. Les tests unitaires passent; le parcours complet avec Keycloak, Accommodation et RabbitMQ doit être rejoué dans l'environnement Docker avant de déclarer le service opérationnel.

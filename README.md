@@ -27,10 +27,10 @@ docker compose down -v
 | Élément | URL |
 |---|---|
 | Application Angular | http://localhost:3000 |
-| API Gateway | http://localhost:8080 |
+| API Gateway | http://localhost:8088 |
 | Eureka | http://localhost:8761 |
 | Keycloak | http://localhost:8180 |
-| RabbitMQ | http://localhost:15672 |
+| RabbitMQ | http://localhost:15673 |
 | Swagger microservices | http://localhost:8081/swagger-ui/index.html à 8086 |
 
 Comptes Keycloak de démonstration : `voyageur/voyageur`, `proprio/proprio`, `tech/tech`.
@@ -48,6 +48,15 @@ cd backend/reservation-service
 mvn spring-boot:run
 ```
 Le service Utilisateur reste en Node.js / Express ; il utilise PostgreSQL, RabbitMQ et Eureka.
+
+## Tester le frontend Colocation
+Les tests d'interface se lancent sans les microservices grâce à des réponses API simulées :
+```powershell
+cd Frontend
+npm install
+npm test
+```
+Ils vérifient l'affichage des séjours, l'adhésion à un groupe, la création d'un séjour et les appels REST des activités, votes et avis. Pour tester les échanges réels avec Keycloak et les microservices, démarrez Docker Desktop puis lancez `docker compose up --build` à la racine et ouvrez `http://localhost:3000`.
 
 ## Organisation
 - `frontend/` : application Angular 17.

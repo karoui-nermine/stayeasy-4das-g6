@@ -17,6 +17,7 @@ export class AuthService {
   }
   get token(): string | undefined { return this.client.token; }
   get username(): string { return this.client.tokenParsed?.['preferred_username'] ?? 'Utilisateur'; }
+  get userId(): string { return this.client.tokenParsed?.['sub'] ?? ''; }
   get roles(): string[] { return this.client.tokenParsed?.['realm_access']?.['roles'] ?? []; }
   hasRole(role: string): boolean { return this.roles.includes(role); }
   async logout(): Promise<void> { await this.client.logout({ redirectUri: window.location.origin }); }

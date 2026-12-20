@@ -4,6 +4,9 @@ import com.stayeasy.colocation.dto.GroupVoteRequest;
 import com.stayeasy.colocation.dto.GroupVoteResponse;
 import com.stayeasy.colocation.entity.GroupVote;
 import org.springframework.stereotype.Component;
+import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Collectors;
 
 @Component
 public class GroupVoteMapper {
@@ -19,8 +22,7 @@ public class GroupVoteMapper {
         if (r.getSharedStayId() != null) e.setSharedStayId(r.getSharedStayId());
         if (r.getTitle() != null) e.setTitle(r.getTitle());
         if (r.getDeadline() != null) e.setDeadline(r.getDeadline());
-        if (r.getStatus() != null) e.setStatus(r.getStatus());
-        if (r.getOptions() != null) e.setOptions(r.getOptions());
+        if (r.getOptions() != null) e.setOptions(encode(r.getOptions()));
     }
 
     public GroupVoteResponse toResponse(GroupVote e) {
@@ -30,7 +32,16 @@ public class GroupVoteMapper {
         r.setTitle(e.getTitle());
         r.setDeadline(e.getDeadline());
         r.setStatus(e.getStatus());
-        r.setOptions(e.getOptions());
+        r.setOptions(decode(e.getOptions()));
         return r;
+    }
+
+    private String encode(List<String> options) {
+        return options.stream().map(String::trim).collect(Collectors.joining("\n"));
+    }
+
+    private List<String> decode(String options) {
+        if (options == null || options.isBlank()) return List.of();
+        return Arrays.asList(options.contains("\n") ? options.split("\\R") : options.split(","));
     }
 }

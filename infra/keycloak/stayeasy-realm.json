@@ -24,7 +24,9 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": true,
       "redirectUris": [
-        "http://localhost:3000/*"
+        "http://localhost:3000/*",
+        "http://localhost:4200/*",
+        "http://localhost:4200/"
       ],
       "webOrigins": [
         "*"
