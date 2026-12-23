@@ -4,6 +4,7 @@ import com.stayeasy.colocation.dto.FeedbackRequest;
 import com.stayeasy.colocation.dto.FeedbackResponse;
 import com.stayeasy.colocation.service.FeedbackService;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -32,12 +33,12 @@ public class FeedbackController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public FeedbackResponse create(@RequestBody FeedbackRequest request) {
+    public FeedbackResponse create(@Valid @RequestBody FeedbackRequest request) {
         return service.create(request);
     }
 
     @PutMapping("/{id}")
-    public FeedbackResponse update(@PathVariable Long id, @RequestBody FeedbackRequest request) {
+    public FeedbackResponse update(@PathVariable Long id, @Valid @RequestBody FeedbackRequest request) {
         return service.update(id, request);
     }
 

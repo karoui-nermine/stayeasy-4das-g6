@@ -29,3 +29,8 @@ target/
 node_modules/
 dist/
 .angular/
+# Java and Angular build artifacts
+**/target/
+**/node_modules/
+**/dist/
+**/.angular/

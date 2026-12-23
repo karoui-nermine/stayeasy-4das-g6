@@ -11,4 +11,7 @@ import java.math.BigDecimal;
 public class AccommodationDto {
     private Long id;
     private BigDecimal pricePerNight;
+    private String ownerId;
+    private Integer maxCapacity;
+    private String status;
 }

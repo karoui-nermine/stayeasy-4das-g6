@@ -65,6 +65,7 @@ export class AuthService {
   get authenticated(): boolean { return this.localPreviewMode || this.isTokenValid(); }
   get token(): string | undefined { return this.authenticated && !this.localPreviewMode ? sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? undefined : undefined; }
   get subject(): string | undefined { return this.claims?.sub; }
+  get userId(): string { return this.claims?.sub ?? ''; }
   get email(): string | undefined { return this.claims?.email; }
   get givenName(): string | undefined { return this.claims?.given_name; }
   get familyName(): string | undefined { return this.claims?.family_name; }
