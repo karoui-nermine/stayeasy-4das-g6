@@ -42,6 +42,20 @@ tbody tr:hover{background:var(--turq-soft)}
 td,th{padding:13px 12px;border-bottom:1px solid #f0e8f4;max-width:260px;overflow-wrap:anywhere}
 .empty{padding:45px;text-align:center;color:var(--text-soft);background:var(--orchid-soft);border:1px dashed var(--orchid);border-radius:12px}
 .error{background:#fdecef;color:#a1264a;border-left:4px solid #c2385f;padding:12px 16px;border-radius:9px}
+.actions,.row-actions,.form-actions{display:flex;gap:8px;align-items:center}
+.secondary{background:#fff;color:var(--violet);border:1px solid #d8c9e1;padding:11px 16px;border-radius:10px;cursor:pointer;font-weight:700}
+.accommodation-form{margin-bottom:20px;padding:20px;border:1px solid var(--line);border-radius:14px;background:#fcfaff}
+.accommodation-form h3{margin:0 0 16px;color:var(--violet)}
+.form-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.form-grid label{display:flex;flex-direction:column;gap:6px;color:var(--violet);font-size:12px;font-weight:700}
+.form-grid input,.form-grid select,.form-grid textarea{width:100%;border:1px solid #dacbe3;border-radius:9px;padding:10px 12px;font:inherit;color:var(--ink);background:#fff}
+.form-grid .full{grid-column:1/-1}
+.form-actions{justify-content:flex-end;margin-top:16px}
+.status{display:inline-block;padding:5px 8px;border-radius:20px;background:var(--turq-soft);color:#27787a;font-size:11px;font-weight:800}
+.row-actions button,.edit,.delete{border:0;border-radius:8px;padding:7px 9px;cursor:pointer;font-size:12px;font-weight:700}
+.edit{background:var(--orchid-soft);color:var(--violet)}
+.delete{background:#fdecef;color:#a1264a}
+.primary:disabled{opacity:.65;cursor:not-allowed}
 .loading{height:100vh;display:grid;place-items:center;color:var(--violet);font-size:18px;font-weight:700}
 footer{text-align:center;color:var(--orchid);font-size:12px;margin:28px}
-@media(max-width:850px){.layout{grid-template-columns:1fr}.sidebar{min-height:auto}.brand{height:120px}.sidebar .user{margin-top:20px}.stats{grid-template-columns:repeat(2,1fr)}main{padding:24px 16px}}
+@media(max-width:850px){.layout{grid-template-columns:1fr}.sidebar{min-height:auto}.brand{height:120px}.sidebar .user{margin-top:20px}.stats{grid-template-columns:repeat(2,1fr)}.form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}main{padding:24px 16px}}

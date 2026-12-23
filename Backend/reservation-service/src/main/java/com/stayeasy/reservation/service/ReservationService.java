@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
@@ -46,6 +47,10 @@ public class ReservationService {
 
     public List<ReservationResponse> findByUser(String userId) {
         return repository.findByGuestId(userId).stream().map(mapper::toResponse).toList();
+    }
+
+    public boolean hasUpcomingReservations(List<Long> roomIds) {
+        return !roomIds.isEmpty() && repository.hasUpcomingReservations(roomIds, LocalDate.now());
     }
 
     public ReservationResponse create(ReservationRequest request) {

@@ -11,8 +11,11 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.validation.Valid;
+
 @RestController
 @RequestMapping("/api/rooms")
+@CrossOrigin(origins = "http://localhost:4200")
 @Tag(name = "Chambres")
 
 public class RoomController {
@@ -37,12 +40,12 @@ public class RoomController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public RoomResponse create(@RequestBody RoomRequest request) {
+    public RoomResponse create(@Valid @RequestBody RoomRequest request) {
         return service.create(request);
     }
 
     @PutMapping("/{id}")
-    public RoomResponse update(@PathVariable Long id, @RequestBody RoomRequest request) {
+    public RoomResponse update(@PathVariable Long id, @Valid @RequestBody RoomRequest request) {
         return service.update(id, request);
     }
 

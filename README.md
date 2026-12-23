@@ -31,7 +31,7 @@ docker compose down -v
 | Eureka | http://localhost:8761 |
 | Keycloak | http://localhost:8180 |
 | RabbitMQ | http://localhost:15672 |
-| Swagger microservices | http://localhost:8081/swagger-ui/index.html à 8086 |
+| Swagger microservices | http://localhost:8088/swagger-ui/index.html et 8082 à 8086 |
 
 Comptes Keycloak de démonstration : `voyageur/voyageur`, `proprio/proprio`, `tech/tech`.
 
@@ -72,6 +72,21 @@ com.stayeasy.<service>
 └── <Service>Application.java
 ```
 Chaque service utilise `src/main/resources/application.properties` (Swagger, Actuator, Eureka, info.app.*).
+
+## Suppression protégée d'un hébergement
+La suppression suit la communication synchrone du TP : `accommodation-service` récupère les
+chambres de l'hébergement, puis appelle `reservation-service` par son nom Eureka (`reservation`)
+avec OpenFeign. Ce dernier répond `true` s'il existe une réservation `PENDING` ou `CONFIRMED`
+dont la date de départ n'est pas passée, pour au moins une des chambres demandées.
+
+- Réservation présente : `DELETE /api/accommodations/{id}` répond `409 Conflict` ; rien n'est supprimé.
+- Aucune réservation : les chambres puis l'hébergement sont supprimés et l'API répond `204 No Content`.
+- Service Réservation indisponible : la suppression est annulée et l'API répond `503 Service Unavailable`.
+- Vérification directe MS2 : `GET /api/reservations/upcoming?roomIds=10,11,12` répond `true` ou `false`.
+
+Avec Docker Compose, Eureka est disponible sur `http://localhost:8761`, l'API Accommodation sur
+`http://localhost:8088` et l'API Reservation sur `http://localhost:8082`. Attendre que les deux
+services apparaissent dans Eureka avant de tester.
 
 ## Remarque
 Les microservices communiquent via la Gateway et Eureka ; RabbitMQ transporte les événements métier. Les identifiants de démonstration sont réservés à un environnement local de cours : ne pas les utiliser en production.

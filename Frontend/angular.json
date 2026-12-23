@@ -29,5 +29,8 @@
         "serve": {"builder": "@angular-devkit/build-angular:dev-server", "configurations": {"production": {"buildTarget": "stayeasy:build:production"}, "development": {"buildTarget": "stayeasy:build:development"}}, "defaultConfiguration": "development"}
       }
     }
+  },
+  "cli": {
+    "analytics": false
   }
 }

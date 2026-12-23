@@ -1,0 +1,4 @@
+com\stayeasy\gateway\LoadBalancerConfiguration.class
+com\stayeasy\gateway\GatewayApplication.class
+com\stayeasy\gateway\SecurityConfig.class
+com\stayeasy\gateway\AccommodationLoadBalancerConfig.class

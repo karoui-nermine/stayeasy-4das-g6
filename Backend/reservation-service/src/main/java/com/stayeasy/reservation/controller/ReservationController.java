@@ -37,6 +37,11 @@ public class ReservationController {
         return service.findByUser(userId);
     }
 
+    @GetMapping("/upcoming")
+    public boolean hasUpcomingReservations(@RequestParam List<Long> roomIds) {
+        return service.hasUpcomingReservations(roomIds);
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ReservationResponse create(@Valid @RequestBody ReservationRequest request) {

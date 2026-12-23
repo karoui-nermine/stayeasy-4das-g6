@@ -8,6 +8,8 @@ import com.stayeasy.accommodation.mapper.RoomMapper;
 import com.stayeasy.accommodation.repository.RoomRepository;
 import com.stayeasy.accommodation.exception.BadRequestException;
 import com.stayeasy.accommodation.repository.AccommodationRepository;
+import com.stayeasy.accommodation.entity.Accommodation;
+import com.stayeasy.accommodation.producer.RoomProducer;
 import java.util.Set;
 import org.springframework.data.domain.Example;
 import org.springframework.data.domain.ExampleMatcher;
@@ -21,18 +23,22 @@ public class RoomService {
     private final RoomRepository repository;
     private final RoomMapper mapper;
     private final AccommodationRepository accommodationRepository;
+    private final RoomProducer roomProducer;
 
-    public RoomService(RoomRepository repository, RoomMapper mapper, AccommodationRepository accommodationRepository) {
+    public RoomService(RoomRepository repository, RoomMapper mapper, AccommodationRepository accommodationRepository,
+                       RoomProducer roomProducer) {
         this.repository = repository;
         this.mapper = mapper;
         this.accommodationRepository = accommodationRepository;
+        this.roomProducer = roomProducer;
     }
 
     public List<RoomResponse> findAll(Long accommodationId) {
-        Room probe = new Room();
-        probe.setAccommodationId(accommodationId);
-        ExampleMatcher matcher = ExampleMatcher.matching().withIgnorePaths("id", "number", "type", "capacity", "price", "status");
-        return repository.findAll(Example.of(probe, matcher)).stream().map(mapper::toResponse).toList();
+        if (accommodationId != null) {
+            checkAccommodation(accommodationId);
+            return repository.findByAccommodationId(accommodationId).stream().map(mapper::toResponse).toList();
+        }
+        return repository.findAll().stream().map(mapper::toResponse).toList();
     }
 
     public RoomResponse findById(Long id) {
@@ -47,12 +53,20 @@ public class RoomService {
     public RoomResponse create(RoomRequest request) {
         Room entity = mapper.toEntity(request);
         entity.setId(null);
-        return mapper.toResponse(repository.save(entity));
+        if (request.getAccommodationId() != null) {
+            entity.setAccommodation(getAccommodation(request.getAccommodationId()));
+        }
+        Room savedRoom = repository.save(entity);
+        sendRoomAddedNotification(savedRoom);
+        return mapper.toResponse(savedRoom);
     }
 
     public RoomResponse update(Long id, RoomRequest request) {
         Room entity = getEntity(id);
         mapper.updateEntity(entity, request);
+        if (request.getAccommodationId() != null) {
+            entity.setAccommodation(getAccommodation(request.getAccommodationId()));
+        }
         return mapper.toResponse(repository.save(entity));
     }
 
@@ -70,11 +84,13 @@ public class RoomService {
     }
 
     public RoomResponse addToAccommodation(Long accommodationId, RoomRequest request) {
-        checkAccommodation(accommodationId);
+        Accommodation accommodation = getAccommodation(accommodationId);
         Room room = mapper.toEntity(request);
         room.setId(null);
-        room.setAccommodationId(accommodationId);
-        return mapper.toResponse(repository.save(room));
+        room.setAccommodation(accommodation);
+        Room savedRoom = repository.save(room);
+        sendRoomAddedNotification(savedRoom);
+        return mapper.toResponse(savedRoom);
     }
 
     public RoomResponse updateStatus(Long id, String status) {
@@ -90,5 +106,16 @@ public class RoomService {
         if (!accommodationRepository.existsById(id)) {
             throw new ResourceNotFoundException("Hébergement introuvable : " + id);
         }
+    }
+
+    private Accommodation getAccommodation(Long id) {
+        return accommodationRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Hébergement introuvable : " + id));
+    }
+
+    private void sendRoomAddedNotification(Room room) {
+        String message = "Nouvelle chambre ajoutée : " + room.getNumber()
+                + " dans l'hébergement " + room.getAccommodation().getName();
+        roomProducer.envoyerNotification(message);
     }
 }

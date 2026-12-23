@@ -31,7 +31,7 @@ services:
     depends_on: [eureka, keycloak]
   accommodation-service:
     build: ./backend/accommodation-service
-    ports: ["8081:8081"]
+    ports: ["8088:8088"]
     environment: { DB_URL: "jdbc:postgresql://postgres:5432/accommodation_db", EUREKA_URL: "http://eureka:8761/eureka", RABBIT_HOST: rabbitmq }
     depends_on:
       postgres: { condition: service_healthy }
