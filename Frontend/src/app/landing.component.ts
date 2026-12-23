@@ -1,6 +1,7 @@
 import { AfterViewInit, Component, ElementRef, EventEmitter, OnDestroy, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { PromotionService } from './promotion.service';
 
 /** Photo Unsplash (licence Unsplash, usage libre) redimensionnée par le CDN. */
 const img = (id: string, w = 1200) => `https://images.unsplash.com/photo-${id}?w=${w}&q=75&auto=format&fit=crop`;
@@ -404,7 +405,7 @@ export class LandingComponent implements AfterViewInit, OnDestroy {
   @Output() loginRequested = new EventEmitter<void>();
   @Output() registerRequested = new EventEmitter<void>();
 
-  constructor(private host: ElementRef<HTMLElement>) {}
+  constructor(private host: ElementRef<HTMLElement>, private promotions: PromotionService) {}
 
   heroImgs = [img('1507525428034-b723cf961d3e', 1800), img('1566073771259-6a8506099945', 1800), img('1523217582562-09d0def993a6', 1800)];
   ctaImg = img('1520250497591-112f2f40a3f4', 1600);
@@ -457,6 +458,7 @@ export class LandingComponent implements AfterViewInit, OnDestroy {
       const off = [10, 15, 20][Math.floor(Math.random() * 3)];
       const w = this.wheel[index];
       this.result = { name: w.name === 'Sidi Bou' ? 'Sidi Bou Saïd' : w.name, code: 'ESCAPE' + off, off };
+      this.promotions.save({ destination: this.result.name, code: this.result.code, discountPercent: off });
       this.spinning = false;
     }, 4300);
   }

@@ -11,9 +11,21 @@
   </header>
 
   <section class="hero-banner" aria-label="Présentation des réservations">
-    <div>
-      <h2>Gérez vos séjours en toute simplicité</h2>
-      <p>Consultez, confirmez et suivez chaque réservation.</p>
+    <div class="hero-slides" aria-hidden="true">
+      <img *ngFor="let city of heroCities; let i = index" [src]="heroPhoto(city)"
+        [class.active]="i === heroSlide" alt="" />
+    </div>
+    <div class="hero-content">
+      <div>
+        <span class="hero-kicker">Séjours en Tunisie · {{ heroCities[heroSlide] }}</span>
+        <h2>Gérez vos séjours en toute simplicité</h2>
+        <p>Consultez, confirmez et suivez chaque réservation.</p>
+      </div>
+      <div class="hero-dots" role="group" aria-label="Choisir la destination affichée">
+        <button *ngFor="let city of heroCities; let i = index" type="button"
+          [class.active]="i === heroSlide" (click)="setHeroSlide(i)" [attr.aria-label]="'Afficher ' + city"
+          [attr.aria-pressed]="i === heroSlide"></button>
+      </div>
     </div>
   </section>
 
@@ -57,9 +69,12 @@
 
       <div class="form-layout">
         <aside class="form-story">
+          <img class="story-photo" [src]="storyPhoto"
+            [alt]="selectedAccommodation ? 'Hébergement à ' + selectedAccommodation.city : 'Séjour en Tunisie'" />
           <div class="story-copy">
             <span class="story-kicker">VOTRE PROCHAIN SÉJOUR</span>
             <h3>Réservez votre séjour</h3>
+            <span class="story-location" *ngIf="selectedAccommodation?.city">{{ selectedAccommodation?.city }}</span>
             <ul>
               <li>Confirmation rapide</li>
               <li>Annulation simple</li>
@@ -71,28 +86,30 @@
         <form [formGroup]="form" (ngSubmit)="save()" class="booking-form">
           <div class="fields-grid">
             <div class="field">
-              <label for="roomId">N° de chambre</label>
+              <label for="roomId">Hébergement et chambre</label>
               <div class="input-wrap">
                 <span aria-hidden="true">🛏️</span>
-                <input id="roomId" type="number" min="1" placeholder="Ex : 2"
-                  formControlName="roomId" [class.invalid]="invalid('roomId')"
-                  [attr.aria-invalid]="invalid('roomId')" />
+                <select id="roomId" formControlName="roomId" [class.invalid]="invalid('roomId')"
+                  [attr.aria-invalid]="invalid('roomId')">
+                  <option [ngValue]="null" disabled>{{ loadingRooms ? 'Chargement des chambres...' : 'Choisir un hébergement et une chambre' }}</option>
+                  <option *ngFor="let room of rooms" [ngValue]="room.id">{{ roomLabel(room) }}</option>
+                </select>
               </div>
               @if (invalid('roomId')) {
-                <span class="err" role="alert">Indiquez un numéro de chambre valide.</span>
+                <span class="err" role="alert">Choisissez une chambre disponible.</span>
               }
+              <span class="err" *ngIf="roomError" role="alert">{{ roomError }}</span>
+              <button class="room-login" *ngIf="roomError && roomError.includes('Connectez-vous')"
+                type="button" (click)="loginRequested.emit()">Se connecter</button>
             </div>
 
             <div class="field">
-              <label for="guestId">Identifiant du client</label>
+              <label for="guestId">Identifiant client automatique</label>
               <div class="input-wrap">
                 <span class="id-icon" aria-hidden="true">ID</span>
-                <input id="guestId" placeholder="Ex : C-102" formControlName="guestId"
-                  [class.invalid]="invalid('guestId')" [attr.aria-invalid]="invalid('guestId')" />
+                <input id="guestId" [value]="clientId || 'Connexion requise'" readonly aria-readonly="true" />
               </div>
-              @if (invalid('guestId')) {
-                <span class="err" role="alert">Indiquez l’identifiant du client.</span>
-              }
+              <span class="field-hint">Identifiant de votre compte StayEasy, attribué automatiquement.</span>
             </div>
 
             <div class="field field-wide">
@@ -181,6 +198,26 @@
         [attr.aria-pressed]="activeFilter === 'PENDING'" (click)="setFilter('PENDING')">En attente</button>
       <button type="button" class="filter-chip" [class.active]="activeFilter === 'CONFIRMED'"
         [attr.aria-pressed]="activeFilter === 'CONFIRMED'" (click)="setFilter('CONFIRMED')">Confirmées</button>
+      <button type="button" class="filter-chip" [class.active]="activeFilter === 'CANCELLED'"
+        [attr.aria-pressed]="activeFilter === 'CANCELLED'" (click)="setFilter('CANCELLED')">Annulées</button>
+    </div>
+
+    <div class="reservation-tools">
+      <label class="reservation-search">
+        <span aria-hidden="true">⌕</span>
+        <input type="search" [(ngModel)]="searchTerm" [ngModelOptions]="{standalone: true}"
+          placeholder="Rechercher par client, séjour, ville ou numéro…" aria-label="Rechercher une réservation">
+      </label>
+      <label class="reservation-sort">
+        <span>Trier par</span>
+        <select [(ngModel)]="sortBy" [ngModelOptions]="{standalone: true}" aria-label="Trier les réservations">
+          <option value="arrival-asc">Arrivée : plus proche</option>
+          <option value="arrival-desc">Arrivée : plus éloignée</option>
+          <option value="amount-desc">Montant : décroissant</option>
+          <option value="amount-asc">Montant : croissant</option>
+          <option value="client-asc">Client : A à Z</option>
+        </select>
+      </label>
     </div>
 
     @if (loading) {
@@ -202,13 +239,13 @@
         @for (r of filteredItems; track r.id) {
           <article class="reservation-card" [class.cancelled]="r.status === 'CANCELLED'">
             <div class="reservation-photo">
-              <img [src]="roomImage(r.roomId)" [alt]="'Photo de la chambre ' + r.roomId"
+              <img [src]="roomImage(r.roomId)" [alt]="'Hébergement à ' + reservationCity(r.roomId)"
                 (error)="onRoomImageError($event)" />
               <span class="status-badge" [class.pending]="r.status === 'PENDING'"
                 [class.confirmed]="r.status === 'CONFIRMED'" [class.cancelled-badge]="r.status === 'CANCELLED'">
                 {{ label(r.status) }}
               </span>
-              <span class="room-pill">Chambre {{ r.roomId }}</span>
+              <span class="room-pill">{{ roomDescription(r.roomId) }}</span>
             </div>
 
             <div class="reservation-body">
@@ -234,7 +271,7 @@
               <div class="card-actions">
                 @if (r.status === 'PENDING') {
                   <button type="button" class="btn btn-small" (click)="edit(r)">Modifier</button>
-                  <button type="button" class="btn btn-small btn-confirm" (click)="confirm(r)">Confirmer</button>
+                  <button *ngIf="isOwner" type="button" class="btn btn-small btn-confirm" (click)="confirm(r)">Confirmer</button>
                 }
                 @if (r.status === 'PENDING' || r.status === 'CONFIRMED') {
                   <button type="button" class="btn btn-small" (click)="cancel(r)">Annuler</button>

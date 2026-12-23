@@ -108,6 +108,7 @@ com.stayeasy.reservation
 | GET | `/api/reservations` | Liste des réservations | 200 |
 | GET | `/api/reservations/{id}` | Une réservation | 200 |
 | GET | `/api/reservations/user/{userId}` | Réservations d'un utilisateur | 200 |
+| GET | `/api/reservations/upcoming?roomIds=1&roomIds=2` | Indique si une chambre a une réservation en cours ou à venir | 200 |
 | POST | `/api/reservations` | Créer une réservation | 201 |
 | PUT | `/api/reservations/{id}` | Modifier une réservation | 200 |
 | PATCH | `/api/reservations/{id}/confirm` | Confirmer | 200 |

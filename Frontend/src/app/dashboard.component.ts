@@ -1,11 +1,16 @@
-import { Component, EventEmitter, OnInit, Output } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ApiService } from './api.service';
 import { AuthService } from './auth.service';
+import { SERVICE_PORTS } from './config';
+import { canAccessSection as hasRoleAccess } from './role-access';
+import { Accommodation, Room } from './accommodation.service';
+import { destinationPhotoUrl } from './destination-photo';
 import { AppNotification, KIND_META, notificationKind, relativeTime } from './notifications.component';
+import { Reservation } from './reservation/reservation.service';
 
 /** Rubriques vers lesquelles le tableau de bord peut naviguer (identiques au menu). */
-export type DashSection = 'hebergements' | 'reservations' | 'factures' | 'notifications' | 'colocation' | 'maintenance';
+export type DashSection = 'hebergements' | 'chambres' | 'reservations' | 'factures' | 'notifications' | 'colocation' | 'maintenance';
 
 interface ServiceState {
   key: string;
@@ -17,6 +22,24 @@ interface ServiceState {
   icon: string;
   state: 'loading' | 'up' | 'down';
   count: number;
+}
+
+interface DashboardStat {
+  label: string;
+  hint: string;
+  value: number;
+  suffix?: string;
+  tone: string;
+  icon: string;
+  section: DashSection;
+  state: 'loading' | 'up' | 'down';
+}
+
+interface ChartMetric {
+  label: string;
+  count: number;
+  percent: number;
+  color: string;
 }
 
 const ICONS = {
@@ -44,7 +67,7 @@ const ICONS = {
         <h2>{{greeting}}, <em>{{auth.username}}</em></h2>
         <p>Retrouvez vos séjours, vos colocations et vos réservations au même endroit. Prenez le temps de vous ressourcer.</p>
         <div class="hero-actions">
-          <button class="btn light" (click)="go('hebergements')">
+          <button class="btn light" *ngIf="canAccessSection(auth.roles, 'hebergements')" (click)="go('hebergements')">
             <svg viewBox="0 0 24 24"><path [attr.d]="icons.home"/></svg>Découvrir les hébergements
           </button>
           <button class="btn glass" (click)="go('notifications')">
@@ -60,58 +83,92 @@ const ICONS = {
             <circle cx="60" cy="60" r="50" class="ring-bg"/>
             <circle cx="60" cy="60" r="50" class="ring-fg" [attr.stroke-dasharray]="ringDash"/>
           </svg>
-          <div class="ring-val"><b>{{upCount}}<small>/{{services.length}}</small></b><span>services</span></div>
-          <div class="ring-legend"><b>Plateforme</b><small>{{upCount === services.length ? 'Tout est opérationnel' : upCount ? 'Partiellement en ligne' : 'Vérification…'}}</small></div>
+          <div class="ring-val"><b>{{ringPrimary}}<small>/{{ringTotal}}</small></b><span>{{ringLabel}}</span></div>
+          <div class="ring-legend"><b>{{ringTitle}}</b><small>{{ringCaption}}</small></div>
         </div>
       </div>
     </div>
 
     <!-- ============ Chiffres clés ============ -->
     <div class="kpis">
-      <button *ngFor="let s of keyStats; let i = index" class="kpi" [attr.data-tone]="s.tone" [style.animation-delay.ms]="i * 60" (click)="go(s.section)">
+      <button *ngFor="let s of dashboardStats; let i = index" class="kpi" [attr.data-tone]="s.tone" [style.animation-delay.ms]="i * 60" (click)="go(s.section)">
         <span class="kpi-top">
           <span class="kpi-ico"><svg viewBox="0 0 24 24"><path [attr.d]="s.icon"/></svg></span>
-          <span class="kpi-state" [attr.data-state]="s.svc.state"><i></i>{{s.svc.state==='up' ? 'En ligne' : s.svc.state==='down' ? 'Hors ligne' : '…'}}</span>
+          <span class="metric-tag">{{s.state==='up' ? 'Données réelles' : s.state==='down' ? 'Indisponible' : 'Chargement'}}</span>
         </span>
-        <strong *ngIf="s.svc.state!=='loading'; else skel">{{s.svc.state==='up' ? s.svc.count : '—'}}</strong>
+        <strong *ngIf="s.state!=='loading'; else skel">{{s.state==='up' ? (s.value | number:'1.0-2') : '—'}}<small *ngIf="s.suffix">{{s.suffix}}</small></strong>
         <ng-template #skel><i class="skel"></i></ng-template>
         <span class="kpi-label">{{s.label}}</span>
-        <span class="kpi-hint">{{s.svc.state==='down' ? 'Service indisponible pour le moment' : s.hint}}<svg viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></svg></span>
+        <span class="kpi-hint">{{s.state==='down' ? 'Données temporairement indisponibles' : s.hint}}<svg viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></svg></span>
       </button>
     </div>
 
-    <div class="cols">
-      <!-- ============ État des microservices ============ -->
-      <div class="card">
+    <div class="analytics-grid">
+      <section class="card analytics-card" *ngIf="canAccessSection(auth.roles, 'reservations')">
         <div class="card-head">
-          <div><h3>État des services</h3><p>Microservices joints via la Gateway (9000)</p></div>
-          <button class="icon-btn" [class.spin]="refreshing" (click)="load()" title="Actualiser" aria-label="Actualiser">
-            <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
-          </button>
+          <div><h3>Réservations par statut</h3><p>Vue réelle de vos séjours</p></div>
+          <button class="link" (click)="go('reservations')">Voir les réservations</button>
         </div>
-        <div class="health">
-          <div class="health-bar"><span [style.width.%]="services.length ? upCount / services.length * 100 : 0"></span></div>
-          <small><b>{{upCount}}</b> sur {{services.length}} en ligne</small>
+        <ng-container *ngIf="reservationState === 'up'; else reservationChartUnavailable">
+          <div class="chart-total"><strong>{{reservationData.length}}</strong><span>réservations au total</span></div>
+          <div class="metric-bars">
+            <div class="metric-row" *ngFor="let metric of reservationStatusMetrics">
+              <div><span>{{metric.label}}</span><b>{{metric.count}}</b></div>
+              <div class="metric-track"><span [style.width.%]="metric.percent" [style.background]="metric.color"></span></div>
+            </div>
+          </div>
+          <p class="chart-note">Montant confirmé : <strong>{{confirmedRevenue | number:'1.0-2'}} DT</strong></p>
+        </ng-container>
+        <ng-template #reservationChartUnavailable><div class="analytics-empty">{{reservationState === 'loading' ? 'Chargement des réservations…' : 'Statistiques indisponibles pour le moment.'}}</div></ng-template>
+      </section>
+
+      <section class="card analytics-card" *ngIf="canAccessSection(auth.roles, 'hebergements')">
+        <div class="card-head">
+          <div><h3>Annonces par destination</h3><p>{{activeAccommodationCount}} hébergement(s) actif(s)</p></div>
+          <button class="link" (click)="go('hebergements')">Voir les annonces</button>
         </div>
-        <ul class="services">
-          <li *ngFor="let s of services" (click)="go(s.section)" [attr.data-state]="s.state">
-            <span class="svc-ico"><svg viewBox="0 0 24 24"><path [attr.d]="s.icon"/></svg></span>
-            <span class="svc-name"><b>{{s.label}}</b><small>{{s.code}} · :{{s.port}}</small></span>
-            <span class="status" [attr.data-state]="s.state"><i></i>{{s.state==='up' ? 'En ligne' : s.state==='down' ? 'Hors ligne' : 'Vérification'}}</span>
-          </li>
-        </ul>
-      </div>
+        <ng-container *ngIf="accommodationState === 'up'; else accommodationChartUnavailable">
+          <div class="metric-bars">
+            <div class="metric-row" *ngFor="let metric of accommodationCityMetrics">
+              <div><span>{{metric.label}}</span><b>{{metric.count}}</b></div>
+              <div class="metric-track"><span [style.width.%]="metric.percent" [style.background]="metric.color"></span></div>
+            </div>
+            <div class="analytics-empty" *ngIf="!accommodationCityMetrics.length">Aucune annonce enregistrée.</div>
+          </div>
+        </ng-container>
+        <ng-template #accommodationChartUnavailable><div class="analytics-empty">{{accommodationState === 'loading' ? 'Chargement des annonces…' : 'Statistiques indisponibles pour le moment.'}}</div></ng-template>
+      </section>
+
+      <section class="card analytics-card" *ngIf="canAccessSection(auth.roles, 'chambres')">
+        <div class="card-head">
+          <div><h3>État des chambres</h3><p>Disponibilité et maintenance</p></div>
+          <button class="link" (click)="go('chambres')">Gérer les chambres</button>
+        </div>
+        <ng-container *ngIf="roomsState === 'up'; else roomChartUnavailable">
+          <div class="chart-total"><strong>{{roomData.length}}</strong><span>chambres suivies</span></div>
+          <div class="metric-bars">
+            <div class="metric-row" *ngFor="let metric of roomStatusMetrics">
+              <div><span>{{metric.label}}</span><b>{{metric.count}}</b></div>
+              <div class="metric-track"><span [style.width.%]="metric.percent" [style.background]="metric.color"></span></div>
+            </div>
+          </div>
+        </ng-container>
+        <ng-template #roomChartUnavailable><div class="analytics-empty">{{roomsState === 'loading' ? 'Chargement des chambres…' : 'Statistiques indisponibles pour le moment.'}}</div></ng-template>
+      </section>
     </div>
 
     <!-- ============ Hébergements ============ -->
-    <div class="card" *ngIf="stays.length">
+    <div class="card" *ngIf="canAccessSection(auth.roles, 'hebergements') && stays.length">
       <div class="card-head">
         <div><h3>Maisons d'hôtes à découvrir</h3><p>Des lieux calmes pour votre prochain séjour</p></div>
         <button class="link" (click)="go('hebergements')">Voir tout <svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
       </div>
       <div class="stays">
         <article *ngFor="let a of stays; let i = index" class="stay" (click)="go('hebergements')">
-          <div class="stay-img" [attr.data-v]="i % 4"><span class="sun"></span><span class="hill"></span><span class="sea"></span><span class="tag">{{a.type ? label(a.type) : 'Séjour'}}</span></div>
+          <div class="stay-img" [attr.data-v]="i % 4">
+            <img [src]="photoFor(a.city)" [alt]="'Hébergement à ' + (a.city || 'Tunisie')" loading="lazy">
+            <span class="tag">{{a.type ? label(a.type) : 'Séjour'}}</span>
+          </div>
           <div class="stay-body">
             <b>{{a.name}}</b>
             <small><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11Z"/><circle cx="12" cy="10" r="2.5"/></svg>{{a.city || 'Tunisie'}}</small>
@@ -183,11 +240,13 @@ const ICONS = {
   .kpi-top{position:relative;z-index:1;display:flex;justify-content:space-between;align-items:center;width:100%;margin-bottom:14px}
   .kpi-ico{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:var(--c);color:#fff;box-shadow:0 8px 18px color-mix(in srgb,var(--c) 35%,transparent)}
   .kpi-ico svg{width:21px;height:21px}
+  .metric-tag{padding:5px 9px;border-radius:999px;background:var(--s);color:var(--c);font-size:10px;font-weight:800;white-space:nowrap}
   .kpi-state{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:700;padding:4px 9px;border-radius:999px;background:#f3f1f6;color:#8d859a}
   .kpi-state i{width:6px;height:6px;border-radius:50%;background:currentColor}
   .kpi-state[data-state=up]{background:#e3f4f4;color:#1f7d7f}
   .kpi-state[data-state=down]{background:#fdecef;color:#b0284f}
   .kpi strong{position:relative;font-size:34px;line-height:1.1;font-weight:800;letter-spacing:-.03em}
+  .kpi strong small{margin-left:5px;color:var(--text-soft);font-size:13px;font-weight:700;letter-spacing:0}
   .kpi-label{position:relative;font-size:14px;font-weight:700;color:var(--ink)}
   .kpi-hint{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;margin-top:10px;padding-top:12px;border-top:1px solid var(--line);font-size:12.5px;color:var(--text-soft)}
   .kpi-hint svg{width:16px;height:16px;color:var(--c);transition:transform .2s}
@@ -201,6 +260,20 @@ const ICONS = {
   .card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:18px}
   .card h3{margin:0;font-size:17px;font-weight:800;letter-spacing:-.015em;color:var(--ink)}
   .card-head p{margin:4px 0 0;color:var(--text-soft);font-size:12.5px}
+  .analytics-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+  .analytics-card{min-width:0}
+  .analytics-card .link{font-size:12px}
+  .chart-total{display:flex;align-items:baseline;gap:9px;margin:2px 0 17px}
+  .chart-total strong{color:var(--violet);font-size:32px;font-weight:850;letter-spacing:-.04em}
+  .chart-total span,.chart-note{color:var(--text-soft);font-size:12.5px}
+  .metric-bars{display:grid;gap:16px}
+  .metric-row>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px;color:var(--ink);font-size:13px}
+  .metric-row b{color:var(--violet);font-size:13px}
+  .metric-track{height:9px;overflow:hidden;border-radius:99px;background:#f0ecf4}
+  .metric-track span{display:block;height:100%;min-width:0;border-radius:inherit;transition:width .5s ease}
+  .chart-note{margin:17px 0 0;padding-top:12px;border-top:1px solid var(--line)}
+  .chart-note strong{color:var(--violet)}
+  .analytics-empty{padding:24px 12px;border:1px dashed var(--line);border-radius:15px;color:var(--text-soft);font-size:13px;text-align:center}
   .link{display:inline-flex;align-items:center;gap:3px;border:1px solid var(--line);background:#fff;color:var(--violet);font-weight:700;font-size:12.5px;height:34px;padding:0 10px 0 13px;border-radius:10px;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s}
   .link svg{width:15px;height:15px}
   .link:hover{background:var(--orchid-soft);border-color:#e1d3ec}
@@ -263,10 +336,13 @@ const ICONS = {
   .stay-img[data-v="1"]{--sky1:#2a6f9f;--sky2:#9fe0dc;--hill:#1d4f5e;--sea:#2a9d9f}
   .stay-img[data-v="2"]{--sky1:#9b5fb0;--sky2:#ffd0a8;--hill:#5d3380;--sea:#5fb8c9}
   .stay-img[data-v="3"]{--sky1:#1b0f29;--sky2:#7a3f9e;--hill:#2a1840;--sea:#3a7f9a}
+  .stay-img img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .5s ease}
+  .stay:hover .stay-img img{transform:scale(1.06)}
+  .stay-img::after{position:absolute;inset:45% 0 0;background:linear-gradient(transparent,#21152b66);content:'';pointer-events:none}
   .sun{position:absolute;right:26%;top:34px;width:42px;height:42px;border-radius:50%;background:#fff3d6;box-shadow:0 0 40px #ffe1a6}
   .hill{position:absolute;left:-10%;bottom:28px;width:75%;height:70px;border-radius:50% 60% 0 0;background:var(--hill);opacity:.9}
   .sea{position:absolute;left:0;right:0;bottom:0;height:36px;background:linear-gradient(180deg,var(--sea),color-mix(in srgb,var(--sea) 60%,#000))}
-  .stay .tag{position:absolute;left:12px;top:12px;padding:5px 10px;border-radius:999px;font-size:11px;font-weight:700;background:#ffffffeb;color:#4a2766}
+  .stay .tag{position:absolute;z-index:1;left:12px;top:12px;padding:5px 10px;border-radius:999px;font-size:11px;font-weight:700;background:#ffffffeb;color:#4a2766}
   .stay-body{padding:14px 16px 16px}
   .stay-body>b{display:block;font-size:15px;font-weight:800;letter-spacing:-.01em;color:var(--ink)}
   .stay-body small{display:flex;align-items:center;gap:4px;color:var(--text-soft);font-size:12.5px;margin:4px 0 10px}
@@ -281,7 +357,7 @@ const ICONS = {
   @keyframes shimmer{to{background-position:-200% 0}}
   @keyframes pulse{50%{box-shadow:0 0 0 6px #2a9d9f00}}
   @media(min-width:1700px){.kpis{grid-template-columns:repeat(6,minmax(0,1fr))}}
-  @media(max-width:1150px){.cols{grid-template-columns:1fr}}
+  @media(max-width:1150px){.cols,.analytics-grid{grid-template-columns:1fr}}
   @media(max-width:760px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @media(max-width:430px){.kpis{grid-template-columns:1fr}}
   @media(max-width:980px){.hero{grid-template-columns:1fr}.hero-side{display:none}}
@@ -289,35 +365,31 @@ const ICONS = {
   @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
   `],
 })
-export class DashboardComponent implements OnInit {
+export class DashboardComponent implements OnChanges, OnInit {
   /** Demande à l'application d'ouvrir une rubrique du menu. */
   @Output() navigate = new EventEmitter<DashSection>();
   /** Nombre de notifications non lues, pour le badge du menu. */
   @Output() unreadChange = new EventEmitter<number>();
+  @Input() refreshTrigger = 0;
 
   readonly icons = ICONS;
   readonly kindMeta = KIND_META;
 
   services: ServiceState[] = [
-    this.svc('accommodation', 'Hébergements', 'MS1 Accommodation', 8081, '/api/accommodations', 'hebergements', ICONS.home),
-    this.svc('reservation', 'Réservations', 'MS2 Reservation', 8082, '/api/reservations', 'reservations', ICONS.calendar),
-    this.svc('maintenance', 'Maintenance', 'MS3 Maintenance', 8083, '/api/maintenances', 'maintenance', ICONS.wrench),
-    this.svc('colocation', 'Colocation', 'MS4 Colocation', 8084, '/api/v1/shared-stays', 'colocation', ICONS.users),
-    this.svc('facturation', 'Factures', 'MS5 Facturation', 8085, '/api/invoices', 'factures', ICONS.receipt),
-    this.svc('notification', 'Notifications', 'MS6 Notification', 8086, '/api/notifications', 'notifications', ICONS.bell),
-  ];
-
-  readonly keyStats = [
-    { label: 'Hébergements', hint: 'Maisons d’hôtes disponibles', tone: 'violet', icon: ICONS.home, section: 'hebergements' as DashSection, svc: this.byKey('accommodation') },
-    { label: 'Réservations', hint: 'Séjours réservés', tone: 'turq', icon: ICONS.calendar, section: 'reservations' as DashSection, svc: this.byKey('reservation') },
-    { label: 'Colocations', hint: 'Séjours partagés', tone: 'orchid', icon: ICONS.users, section: 'colocation' as DashSection, svc: this.byKey('colocation') },
-    { label: 'Factures', hint: 'Factures émises', tone: 'blue', icon: ICONS.receipt, section: 'factures' as DashSection, svc: this.byKey('facturation') },
-    { label: 'Maintenance', hint: 'Demandes d’intervention', tone: 'rose', icon: ICONS.wrench, section: 'maintenance' as DashSection, svc: this.byKey('maintenance') },
-    { label: 'Notifications', hint: 'Messages reçus', tone: 'amber', icon: ICONS.bell, section: 'notifications' as DashSection, svc: this.byKey('notification') },
+    this.svc('accommodation', 'Hébergements', 'MS1 Accommodation', SERVICE_PORTS.accommodation, '/api/accommodations', 'hebergements', ICONS.home),
+    this.svc('reservation', 'Réservations', 'MS2 Reservation', SERVICE_PORTS.reservation, '/api/reservations', 'reservations', ICONS.calendar),
+    this.svc('maintenance', 'Maintenance', 'MS3 Maintenance', SERVICE_PORTS.maintenance, '/api/maintenances', 'maintenance', ICONS.wrench),
+    this.svc('colocation', 'Colocation', 'MS4 Colocation', SERVICE_PORTS.colocation, '/api/v1/shared-stays', 'colocation', ICONS.users),
+    this.svc('facturation', 'Factures', 'MS5 Facturation', SERVICE_PORTS.facturation, '/api/invoices', 'factures', ICONS.receipt),
+    this.svc('notification', 'Notifications', 'MS6 Notification', SERVICE_PORTS.notification, '/api/notifications', 'notifications', ICONS.bell),
   ];
 
   latest: AppNotification[] = [];
-  stays: any[] = [];
+  stays: Accommodation[] = [];
+  reservationData: Reservation[] = [];
+  accommodationData: Accommodation[] = [];
+  roomData: Room[] = [];
+  roomsState: 'loading' | 'up' | 'down' | 'unavailable' = 'loading';
   unread = 0;
   refreshing = false;
 
@@ -325,15 +397,185 @@ export class DashboardComponent implements OnInit {
 
   ngOnInit(): void { void this.load(); }
 
-  get notifSvc(): ServiceState { return this.byKey('notification'); }
-  /** Longueur de l'arc de l'anneau (rayon 50) selon la part de services en ligne. */
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['refreshTrigger'] && !changes['refreshTrigger'].firstChange) void this.load();
+  }
+
+  get reservationState(): ServiceState['state'] { return this.byKey('reservation').state; }
+  get accommodationState(): ServiceState['state'] { return this.byKey('accommodation').state; }
+
   get ringDash(): string {
     const c = 2 * Math.PI * 50;
-    const part = this.services.length ? this.upCount / this.services.length : 0;
+    const total = this.canAccessSection(this.auth.roles, 'reservations') ? this.reservationData.length : this.roomData.length;
+    const complete = this.canAccessSection(this.auth.roles, 'reservations') ? this.confirmedReservationCount : this.availableRoomCount;
+    const part = total ? complete / total : 0;
     return `${(c * part).toFixed(1)} ${c.toFixed(1)}`;
   }
 
-  get upCount(): number { return this.services.filter(s => s.state === 'up').length; }
+  get ringPrimary(): number {
+    return this.canAccessSection(this.auth.roles, 'reservations')
+      ? this.confirmedReservationCount
+      : this.availableRoomCount;
+  }
+
+  get ringTotal(): number {
+    return this.canAccessSection(this.auth.roles, 'reservations') ? this.reservationData.length : this.roomData.length;
+  }
+
+  get ringLabel(): string {
+    return this.canAccessSection(this.auth.roles, 'reservations') ? 'confirmées' : 'disponibles';
+  }
+
+  get ringTitle(): string {
+    return this.canAccessSection(this.auth.roles, 'reservations') ? 'Réservations' : 'Chambres';
+  }
+
+  get ringCaption(): string {
+    return this.canAccessSection(this.auth.roles, 'reservations')
+      ? `${this.pendingReservationCount} en attente · ${this.cancelledReservationCount} annulée(s)`
+      : `${this.maintenanceRoomCount} en maintenance`;
+  }
+
+  get visibleServices(): ServiceState[] {
+    return this.services.filter(service => hasRoleAccess(this.auth.roles, service.section));
+  }
+
+  get dashboardStats(): DashboardStat[] {
+    const stats: DashboardStat[] = [];
+    if (this.canAccessSection(this.auth.roles, 'reservations')) {
+      const state = this.reservationState;
+      stats.push(
+        { label: 'Réservations', hint: 'Séjours enregistrés', value: this.reservationData.length, tone: 'turq', icon: ICONS.calendar, section: 'reservations', state },
+        { label: 'En attente', hint: 'À confirmer ou traiter', value: this.pendingReservationCount, tone: 'amber', icon: ICONS.calendar, section: 'reservations', state },
+        { label: 'Confirmées', hint: 'Séjours confirmés', value: this.confirmedReservationCount, tone: 'orchid', icon: ICONS.calendar, section: 'reservations', state },
+      );
+    }
+
+    if (this.canAccessSection(this.auth.roles, 'hebergements')) {
+      stats.push({
+        label: 'Annonces actives',
+        hint: 'Hébergements publiés',
+        value: this.activeAccommodationCount,
+        tone: 'violet',
+        icon: ICONS.home,
+        section: 'hebergements',
+        state: this.accommodationState,
+      });
+    }
+
+    if (this.canAccessSection(this.auth.roles, 'chambres')) {
+      const state = this.roomsState === 'unavailable' ? 'down' : this.roomsState;
+      if (!this.canAccessSection(this.auth.roles, 'reservations')) {
+        stats.push(
+          { label: 'Chambres suivies', hint: 'Parc opérationnel', value: this.roomData.length, tone: 'violet', icon: ICONS.home, section: 'chambres', state },
+          { label: 'Disponibles', hint: 'Prêtes à accueillir', value: this.availableRoomCount, tone: 'turq', icon: ICONS.home, section: 'chambres', state },
+        );
+      }
+      stats.push({ label: 'En maintenance', hint: 'Chambres à intervenir', value: this.maintenanceRoomCount, tone: 'rose', icon: ICONS.wrench, section: 'chambres', state });
+    }
+
+    if (stats.length < 6 && this.canAccessSection(this.auth.roles, 'factures')) {
+      const service = this.byKey('facturation');
+      stats.push({ label: 'Factures', hint: 'Dossiers de facturation', value: service.count, tone: 'blue', icon: ICONS.receipt, section: 'factures', state: service.state });
+    }
+    if (stats.length < 6 && this.canAccessSection(this.auth.roles, 'maintenance')) {
+      const service = this.byKey('maintenance');
+      stats.push({ label: 'Interventions', hint: 'Demandes de maintenance', value: service.count, tone: 'rose', icon: ICONS.wrench, section: 'maintenance', state: service.state });
+    }
+    if (stats.length < 6 && this.canAccessSection(this.auth.roles, 'colocation')) {
+      const service = this.byKey('colocation');
+      stats.push({ label: 'Colocations', hint: 'Séjours partagés', value: service.count, tone: 'orchid', icon: ICONS.users, section: 'colocation', state: service.state });
+    }
+    if (stats.length < 6 && this.canAccessSection(this.auth.roles, 'notifications')) {
+      stats.push({ label: 'Notifications', hint: 'Messages non lus', value: this.unread, tone: 'amber', icon: ICONS.bell, section: 'notifications', state: this.byKey('notification').state });
+    }
+    return stats.slice(0, 6);
+  }
+
+  get pendingReservationCount(): number {
+    return this.reservationData.filter(reservation => reservation.status === 'PENDING').length;
+  }
+
+  get confirmedReservationCount(): number {
+    return this.reservationData.filter(reservation => reservation.status === 'CONFIRMED').length;
+  }
+
+  get cancelledReservationCount(): number {
+    return this.reservationData.filter(reservation => reservation.status === 'CANCELLED').length;
+  }
+
+  get confirmedRevenue(): number {
+    return this.reservationData
+      .filter(reservation => reservation.status === 'CONFIRMED')
+      .reduce((total, reservation) => total + (Number(reservation.totalAmount) || 0), 0);
+  }
+
+  get activeAccommodationCount(): number {
+    return this.accommodationData.filter(accommodation => !accommodation.status || accommodation.status.toUpperCase() === 'ACTIVE').length;
+  }
+
+  get availableRoomCount(): number {
+    return this.roomData.filter(room => room.status === 'DISPONIBLE').length;
+  }
+
+  get maintenanceRoomCount(): number {
+    return this.roomData.filter(room => room.status === 'EN_MAINTENANCE').length;
+  }
+
+  get reservationStatusMetrics(): ChartMetric[] {
+    const total = this.reservationData.length;
+    return [
+      { label: 'En attente', count: this.pendingReservationCount, percent: this.metricPercent(this.pendingReservationCount, total), color: '#d9851a' },
+      { label: 'Confirmées', count: this.confirmedReservationCount, percent: this.metricPercent(this.confirmedReservationCount, total), color: '#2a9d9f' },
+      { label: 'Annulées', count: this.cancelledReservationCount, percent: this.metricPercent(this.cancelledReservationCount, total), color: '#d64f6f' },
+    ];
+  }
+
+  get accommodationCityMetrics(): ChartMetric[] {
+    const counts = new Map<string, number>();
+    this.accommodationData
+      .filter(accommodation => !accommodation.status || accommodation.status.toUpperCase() === 'ACTIVE')
+      .forEach(accommodation => {
+        const city = accommodation.city?.trim() || 'Autre destination';
+        counts.set(city, (counts.get(city) ?? 0) + 1);
+      });
+    const entries = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const max = Math.max(1, ...entries.map(([, count]) => count));
+    const colors = ['#4a2766', '#2a9d9f', '#9b5fb0', '#3f6fd1', '#d9851a'];
+    return entries.map(([label, count], index) => ({
+      label,
+      count,
+      percent: this.metricPercent(count, max),
+      color: colors[index],
+    }));
+  }
+
+  get roomStatusMetrics(): ChartMetric[] {
+    const total = this.roomData.length;
+    const statuses = [
+      { label: 'Disponibles', status: 'DISPONIBLE', color: '#2a9d9f' },
+      { label: 'Occupées', status: 'OCCUPEE', color: '#4a2766' },
+      { label: 'En maintenance', status: 'EN_MAINTENANCE', color: '#d9851a' },
+      { label: 'Hors service', status: 'HORS_SERVICE', color: '#d64f6f' },
+      { label: 'Partagées', status: 'PARTAGEE', color: '#9b5fb0' },
+    ];
+    return statuses.map(item => {
+      const count = this.roomData.filter(room => room.status === item.status).length;
+      return { label: item.label, count, percent: this.metricPercent(count, total), color: item.color };
+    }).filter(metric => metric.count > 0);
+  }
+
+  photoFor(city?: string | null): string {
+    return destinationPhotoUrl(city, 700);
+  }
+
+  private metricPercent(value: number, total: number): number {
+    return total ? Math.round(value / total * 100) : 0;
+  }
+
+  canAccessSection(roles: readonly string[], section: DashSection): boolean {
+    return hasRoleAccess(roles, section);
+  }
 
   get greeting(): string {
     const h = new Date().getHours();
@@ -352,27 +594,63 @@ export class DashboardComponent implements OnInit {
   /** Interroge chaque microservice séparément : un service arrêté n'empêche pas d'afficher les autres. */
   async load(): Promise<void> {
     this.refreshing = true;
-    this.services.forEach(s => s.state = 'loading');
+    const visibleServices = this.visibleServices;
+    visibleServices.forEach(s => s.state = 'loading');
+    this.reservationData = [];
+    this.accommodationData = [];
+    this.roomData = [];
+    this.stays = [];
+    const hasRoomAccess = this.canAccessSection(this.auth.roles, 'chambres');
+    this.roomsState = hasRoomAccess ? 'loading' : 'unavailable';
     try { await this.auth.refresh(); } catch { /* le jeton sera rafraîchi au prochain appel */ }
 
-    await Promise.all(this.services.map(async s => {
+    const serviceRequests = visibleServices.map(async s => {
       try {
-        const res = await this.api.get<any>(s.path);
-        const list = Array.isArray(res) ? res : (res ? [res] : []);
+        let path = s.path;
+        if (s.key === 'reservation' && !this.auth.hasRole('PROPRIETAIRE') && !this.auth.hasRole('ADMIN')) {
+          if (!this.auth.subject) {
+            s.state = 'down';
+            s.count = 0;
+            return;
+          }
+          path = `${s.path}/user/${encodeURIComponent(this.auth.subject)}`;
+        }
+
+        const res = await this.api.get<unknown>(path);
+        const list: unknown[] = Array.isArray(res) ? res : (res ? [res] : []);
         s.count = list.length;
         s.state = 'up';
+        if (s.key === 'reservation') this.reservationData = list as Reservation[];
+        if (s.key === 'accommodation') {
+          this.accommodationData = list as Accommodation[];
+          this.stays = this.accommodationData.slice(0, 4);
+        }
         if (s.key === 'notification') {
-          const sorted = [...list as AppNotification[]].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          const notifications = list as AppNotification[];
+          const sorted = [...notifications].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
           this.latest = sorted.slice(0, 5);
-          this.unread = list.filter((n: AppNotification) => !n.readAt).length;
+          this.unread = notifications.filter(n => !n.readAt).length;
           this.unreadChange.emit(this.unread);
         }
-        if (s.key === 'accommodation') this.stays = list.slice(0, 4);
       } catch {
         s.state = 'down';
         s.count = 0;
+        if (s.key === 'reservation') this.reservationData = [];
+        if (s.key === 'accommodation') this.accommodationData = [];
       }
-    }));
+    });
+
+    const roomRequest = hasRoomAccess
+      ? this.api.get<Room[]>('/api/rooms').then(rooms => {
+          this.roomData = Array.isArray(rooms) ? rooms : [];
+          this.roomsState = 'up';
+        }).catch(() => {
+          this.roomData = [];
+          this.roomsState = 'down';
+        })
+      : Promise.resolve();
+
+    await Promise.all([...serviceRequests, roomRequest]);
     this.refreshing = false;
   }
 

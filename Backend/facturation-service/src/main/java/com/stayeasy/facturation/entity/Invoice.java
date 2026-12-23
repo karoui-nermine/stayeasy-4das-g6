@@ -21,6 +21,10 @@ public class Invoice {
     private String userId;
     private String ownerId;
     private String customerName;
+    private BigDecimal subtotalAmount;
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+    private Integer discountPercent = 0;
+    private String promoCode;
     private BigDecimal totalAmount;
     private String currency = "TND";
     private String paymentUrl;

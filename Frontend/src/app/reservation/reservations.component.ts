@@ -1,32 +1,50 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, inject } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
+import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { forkJoin, Observable } from 'rxjs';
+import { Accommodation, AccommodationService, Room } from '../accommodation.service';
+import { AuthService } from '../auth.service';
+import { destinationPhotoUrl } from '../destination-photo';
 import { Reservation, ReservationService, ReservationStatus } from './reservation.service';
 
-type ReservationFilter = 'ALL' | 'PENDING' | 'CONFIRMED';
+type ReservationFilter = 'ALL' | 'PENDING' | 'CONFIRMED' | 'CANCELLED';
+type ReservationSort = 'arrival-asc' | 'arrival-desc' | 'amount-desc' | 'amount-asc' | 'client-asc';
 
 @Component({
     selector: 'app-reservations',
     standalone: true,
-    imports: [CommonModule, ReactiveFormsModule],
+    imports: [CommonModule, FormsModule, ReactiveFormsModule],
     templateUrl: './reservations.component.html',
     styleUrls: ['./reservations.component.scss']
 })
-export class ReservationsComponent implements OnInit {
+export class ReservationsComponent implements OnInit, OnChanges, OnDestroy {
+    @Input() refreshTrigger = 0;
+    @Input() searchQuery = '';
+    @Output() loginRequested = new EventEmitter<void>();
+
     private fb = inject(FormBuilder);
     items: Reservation[] = [];
+    accommodations: Accommodation[] = [];
+    allRooms: Room[] = [];
+    rooms: Room[] = [];
     editingId: number | null = null;
     showForm = false;
     saving = false;
     loading = true;
+    loadingRooms = true;
     error = '';
+    roomError = '';
     success = '';
     activeFilter: ReservationFilter = 'ALL';
+    searchTerm = '';
+    sortBy: ReservationSort = 'arrival-asc';
+    readonly heroCities = ['Hammamet', 'Tozeur', 'Tabarka', 'Tunis', 'Aïn Draham'];
+    heroSlide = 0;
+    private heroTimer?: number;
 
     form = this.fb.nonNullable.group({
         roomId: [null as number | null, [Validators.required, Validators.min(1)]],
         guestName: ['', Validators.required],
-        guestId: ['', Validators.required],
         checkIn: ['', Validators.required],
         checkOut: ['', Validators.required],
     }, {
@@ -36,12 +54,40 @@ export class ReservationsComponent implements OnInit {
         }
     });
 
-    constructor(private api: ReservationService) {}
+    constructor(
+        private api: ReservationService,
+        private accommodationApi: AccommodationService,
+        private auth: AuthService
+    ) {}
 
-    ngOnInit() { this.load(); }
+    ngOnInit() {
+        this.load();
+        this.loadRoomOptions();
+        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            this.heroTimer = window.setInterval(() => {
+                this.heroSlide = (this.heroSlide + 1) % this.heroCities.length;
+            }, 5200);
+        }
+    }
+
+    ngOnChanges(changes: SimpleChanges) {
+        if (changes['searchQuery']) this.searchTerm = this.searchQuery;
+        if (changes['refreshTrigger'] && !changes['refreshTrigger'].firstChange) {
+            this.load();
+            this.loadRoomOptions();
+        }
+    }
+
+    ngOnDestroy(): void {
+        if (this.heroTimer !== undefined) window.clearInterval(this.heroTimer);
+    }
 
     get pendingCount() {
         return this.items.filter(r => r.status === 'PENDING').length;
+    }
+
+    get isOwner() {
+        return this.auth.hasRole('PROPRIETAIRE');
     }
 
     get confirmedCount() {
@@ -53,9 +99,32 @@ export class ReservationsComponent implements OnInit {
     }
 
     get filteredItems() {
-        if (this.activeFilter === 'PENDING') return this.items.filter(r => r.status === 'PENDING');
-        if (this.activeFilter === 'CONFIRMED') return this.items.filter(r => r.status === 'CONFIRMED');
-        return this.items;
+        const query = this.normalize(this.searchTerm);
+        const results = this.items.filter(reservation => {
+            const matchesStatus = this.activeFilter === 'ALL' || reservation.status === this.activeFilter;
+            if (!matchesStatus) return false;
+            if (!query) return true;
+            const searchable = [
+                reservation.id,
+                reservation.guestName,
+                this.label(reservation.status),
+                reservation.checkIn,
+                reservation.checkOut,
+                this.roomDescription(reservation.roomId),
+                this.reservationCity(reservation.roomId)
+            ].join(' ');
+            return this.normalize(searchable).includes(query);
+        });
+
+        return results.sort((a, b) => {
+            switch (this.sortBy) {
+                case 'arrival-desc': return b.checkIn.localeCompare(a.checkIn);
+                case 'amount-desc': return Number(b.totalAmount ?? 0) - Number(a.totalAmount ?? 0);
+                case 'amount-asc': return Number(a.totalAmount ?? 0) - Number(b.totalAmount ?? 0);
+                case 'client-asc': return a.guestName.localeCompare(b.guestName, 'fr', { sensitivity: 'base' });
+                default: return a.checkIn.localeCompare(b.checkIn);
+            }
+        });
     }
 
     get stayNights() {
@@ -66,18 +135,7 @@ export class ReservationsComponent implements OnInit {
     get nightlyRate(): number | null {
         const roomId = Number(this.form.controls.roomId.value);
         if (!roomId) return null;
-
-        const previousReservation = this.items.reduce<Reservation | null>((latest, reservation) => {
-            if (reservation.roomId !== roomId || typeof reservation.totalAmount !== 'number') return latest;
-            if (!latest || reservation.checkIn > latest.checkIn) return reservation;
-            return latest;
-        }, null);
-
-        if (!previousReservation) return null;
-        const previousNights = this.countNights(previousReservation.checkIn, previousReservation.checkOut);
-        return previousNights > 0
-            ? previousReservation.totalAmount! / previousNights
-            : null;
+        return this.rooms.find(room => room.id === roomId)?.price ?? null;
     }
 
     get estimatedTotal(): number | null {
@@ -86,12 +144,54 @@ export class ReservationsComponent implements OnInit {
             : this.nightlyRate * this.stayNights;
     }
 
+    get clientId(): string {
+        return this.auth.subject ?? '';
+    }
+
+    get selectedAccommodation(): Accommodation | undefined {
+        const roomId = Number(this.form.controls.roomId.value);
+        const room = this.allRooms.find(item => item.id === roomId);
+        return this.accommodations.find(item => item.id === room?.accommodationId);
+    }
+
+    get storyPhoto(): string {
+        return destinationPhotoUrl(this.selectedAccommodation?.city ?? 'Hammamet', 1200);
+    }
+
     setFilter(filter: ReservationFilter) {
         this.activeFilter = filter;
     }
 
+    setHeroSlide(index: number): void {
+        this.heroSlide = index;
+    }
+
+    heroPhoto(city: string): string {
+        return destinationPhotoUrl(city, 1600);
+    }
+
     roomImage(roomId: number) {
-        return `assets/rooms/chambre-${roomId}.jpg`;
+        const room = this.allRooms.find(item => item.id === roomId);
+        const accommodation = this.accommodations.find(item => item.id === room?.accommodationId);
+        return destinationPhotoUrl(accommodation?.city, 900);
+    }
+
+    reservationCity(roomId: number): string {
+        const room = this.allRooms.find(item => item.id === roomId);
+        return this.accommodations.find(item => item.id === room?.accommodationId)?.city || 'Tunisie';
+    }
+
+    roomLabel(room: Room) {
+        const accommodation = this.accommodations.find(item => item.id === room.accommodationId);
+        const name = accommodation?.name ?? `Hébergement #${room.accommodationId}`;
+        return `${name} · Chambre ${room.number} · ${room.type} · ${room.price} DT/nuit`;
+    }
+
+    roomDescription(roomId: number) {
+        const room = this.allRooms.find(item => item.id === roomId);
+        if (!room) return `Chambre ${roomId}`;
+        const accommodation = this.accommodations.find(item => item.id === room.accommodationId);
+        return `${accommodation?.name ?? 'Hébergement'} · ${accommodation?.city ?? 'Tunisie'} · Chambre ${room.number}`;
     }
 
     onRoomImageError(event: Event) {
@@ -106,7 +206,19 @@ export class ReservationsComponent implements OnInit {
 
     load() {
         this.loading = true;
-        this.api.getAll().subscribe({
+        const userId = this.auth.subject;
+        let request: Observable<Reservation[]>;
+        if (this.isOwner) {
+            request = this.api.getAll();
+        } else if (userId) {
+            request = this.api.getByUser(userId);
+        } else {
+            this.loading = false;
+            this.error = 'Connectez-vous pour charger vos réservations.';
+            this.loginRequested.emit();
+            return;
+        }
+        request.subscribe({
             next: r => {
                 this.items = Array.isArray(r) ? r : [];
                 this.error = '';
@@ -114,7 +226,31 @@ export class ReservationsComponent implements OnInit {
             },
             error: e => {
                 this.loading = false;
+                if (e?.status === 401) this.loginRequested.emit();
                 this.fail(e, 'Impossible de charger les réservations. Vérifiez la Gateway et les microservices.');
+            }
+        });
+    }
+
+    loadRoomOptions() {
+        this.loadingRooms = true;
+        this.roomError = '';
+        forkJoin({
+            accommodations: this.accommodationApi.getAccommodations(),
+            rooms: this.accommodationApi.getRooms()
+        }).subscribe({
+            next: result => {
+                this.accommodations = result.accommodations;
+                this.allRooms = result.rooms;
+                this.rooms = this.allRooms.filter(room => room.status === 'DISPONIBLE');
+                this.loadingRooms = false;
+            },
+            error: e => {
+                this.loadingRooms = false;
+                this.roomError = e?.status === 401
+                    ? 'Connectez-vous pour charger les hébergements et leurs chambres.'
+                    : 'Impossible de charger les chambres. Vérifiez le service Accommodation.';
+                if (e?.status === 401) this.loginRequested.emit();
             }
         });
     }
@@ -130,14 +266,27 @@ export class ReservationsComponent implements OnInit {
 
     openNew() {
         this.reset();
+        if (!this.auth.subject) {
+            this.error = 'Connectez-vous à votre compte pour réserver un séjour.';
+            this.loginRequested.emit();
+            return;
+        }
+        this.form.patchValue({
+            guestName: [this.auth.givenName, this.auth.familyName].filter(Boolean).join(' ')
+        });
         this.showForm = true;
     }
 
     edit(r: Reservation) {
         this.editingId = r.id;
         this.form.enable();
-        this.form.patchValue(r);
-        ['roomId', 'guestName', 'guestId'].forEach(n => this.form.get(n)!.disable());
+        this.form.patchValue({
+            roomId: r.roomId,
+            guestName: r.guestName,
+            checkIn: r.checkIn,
+            checkOut: r.checkOut
+        });
+        ['roomId', 'guestName'].forEach(n => this.form.get(n)!.disable());
         this.showForm = true;
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -146,9 +295,20 @@ export class ReservationsComponent implements OnInit {
         if (this.form.invalid) { this.form.markAllAsTouched(); return; }
         const v = this.form.getRawValue();
         const editing = this.editingId !== null;
+        if (!editing && !this.auth.subject) {
+            this.error = 'Connectez-vous à votre compte pour réserver un séjour.';
+            this.loginRequested.emit();
+            return;
+        }
         const req = editing
             ? this.api.update(this.editingId!, { checkIn: v.checkIn, checkOut: v.checkOut })
-            : this.api.create({ roomId: v.roomId!, guestId: v.guestId, guestName: v.guestName, checkIn: v.checkIn, checkOut: v.checkOut });
+            : this.api.create({
+                roomId: v.roomId!,
+                guestId: this.auth.subject!,
+                guestName: v.guestName,
+                checkIn: v.checkIn,
+                checkOut: v.checkOut
+            });
         this.saving = true;
         req.subscribe({
             next: () => {
@@ -198,10 +358,14 @@ export class ReservationsComponent implements OnInit {
             : 0;
     }
 
+    private normalize(value: string): string {
+        return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    }
+
     private reset() {
         this.editingId = null;
         this.form.enable();
-        this.form.reset({ roomId: null, guestName: '', guestId: '', checkIn: '', checkOut: '' });
+        this.form.reset({ roomId: null, guestName: '', checkIn: '', checkOut: '' });
     }
 
     private notify(msg: string) {

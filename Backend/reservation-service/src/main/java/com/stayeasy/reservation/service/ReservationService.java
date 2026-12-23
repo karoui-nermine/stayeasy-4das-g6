@@ -52,6 +52,11 @@ public class ReservationService {
         return repository.findByGuestId(userId).stream().map(mapper::toResponse).toList();
     }
 
+    public boolean hasUpcomingReservations(List<Long> roomIds) {
+        return !roomIds.isEmpty()
+                && repository.hasUpcomingReservations(roomIds, LocalDate.now());
+    }
+
     // ---------- CREATE ----------
 
     public ReservationResponse create(ReservationRequest request) {

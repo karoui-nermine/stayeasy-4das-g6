@@ -1,6 +1,7 @@
 package com.stayeasy.facturation.controller;
 
 import com.stayeasy.facturation.dto.InvoiceResponse;
+import com.stayeasy.facturation.dto.VerifyPaymentRequest;
 import com.stayeasy.facturation.service.InvoiceService;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.*;
@@ -35,8 +36,9 @@ public class InvoiceController {
     }
 
     @PostMapping("/{id}/verify")
-    public InvoiceResponse verify(@PathVariable Long id) {
-        return service.verify(id);
+    public InvoiceResponse verify(@PathVariable Long id,
+                                 @RequestBody(required = false) VerifyPaymentRequest request) {
+        return service.verify(id, request == null ? null : request.getPromoCode());
     }
 
     @PatchMapping("/{id}/cancel")

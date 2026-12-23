@@ -31,6 +31,9 @@ import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.ReactiveJwtAuthenticationConverterAdapter;
 import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.reactive.CorsConfigurationSource;
+import org.springframework.web.cors.reactive.UrlBasedCorsConfigurationSource;
 
 import reactor.core.publisher.Mono;
 
@@ -40,6 +43,23 @@ public class SecurityConfig {
 
     @Value("${gateway.security.enabled:true}")
     private boolean securityEnabled;
+
+    @Bean
+    CorsConfigurationSource corsConfigurationSource() {
+        CorsConfiguration configuration = new CorsConfiguration();
+        configuration.setAllowedOrigins(List.of(
+                "http://localhost:3000",
+                "http://localhost:4200",
+                "http://localhost:4300",
+                "http://127.0.0.1:4300"));
+        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
+        configuration.setMaxAge(3600L);
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", configuration);
+        return source;
+    }
 
     @Bean
     ReactiveJwtDecoder jwtDecoder(@Value("${gateway.security.jwt-secret}") String secret) {
@@ -64,15 +84,28 @@ public class SecurityConfig {
     SecurityWebFilterChain chain(ServerHttpSecurity http, ReactiveJwtDecoder jwtDecoder) {
         if (!securityEnabled) {
             return http.csrf(ServerHttpSecurity.CsrfSpec::disable)
+                    .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                     .authorizeExchange(exchange -> exchange.anyExchange().permitAll())
                     .build();
         }
 
         return http.csrf(ServerHttpSecurity.CsrfSpec::disable)
+                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .authorizeExchange(exchange -> exchange
                         .pathMatchers(HttpMethod.OPTIONS).permitAll()
                         .pathMatchers("/actuator/health", "/actuator/info").permitAll()
                         .pathMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register").permitAll()
+                        .pathMatchers(HttpMethod.PATCH, "/api/reservations/*/confirm")
+                        .hasAnyRole("ADMIN", "PROPRIETAIRE")
+                        .pathMatchers(HttpMethod.GET, "/api/reservations", "/api/reservations/*")
+                        .hasAnyRole("ADMIN", "PROPRIETAIRE")
+                        .pathMatchers("/api/reservations/**")
+                        .hasAnyRole("ADMIN", "VOYAGEUR_ETUDIANT", "PROPRIETAIRE")
+                        .pathMatchers("/api/maintenances/**", "/api/interventions/**")
+                        .hasAnyRole("ADMIN", "PROPRIETAIRE", "EQUIPE_TECHNIQUE")
+                        .pathMatchers("/api/invoices/**", "/api/paiements", "/api/paiements/**",
+                                "/api/v1/**")
+                        .hasAnyRole("ADMIN", "VOYAGEUR_ETUDIANT", "PROPRIETAIRE")
                         .pathMatchers("/api/notifications/recipient/**", "/api/notifications/send").hasRole("ADMIN")
                         .pathMatchers(HttpMethod.POST, "/api/accommodations/**", "/api/hebergements/**",
                                 "/api/rooms/**", "/api/chambres/**").hasRole("PROPRIETAIRE")
@@ -82,10 +115,6 @@ public class SecurityConfig {
                                 "/api/rooms/**", "/api/chambres/**").hasRole("PROPRIETAIRE")
                         .pathMatchers(HttpMethod.DELETE, "/api/accommodations/**", "/api/hebergements/**",
                                 "/api/rooms/**", "/api/chambres/**").hasRole("PROPRIETAIRE")
-                        .pathMatchers(HttpMethod.POST, "/api/maintenances/**", "/api/interventions/**")
-                        .hasAnyRole("VOYAGEUR_ETUDIANT", "PROPRIETAIRE", "EQUIPE_TECHNIQUE")
-                        .pathMatchers(HttpMethod.PATCH, "/api/maintenances/**", "/api/interventions/**")
-                        .hasAnyRole("PROPRIETAIRE", "EQUIPE_TECHNIQUE")
                         .pathMatchers(HttpMethod.PUT, "/api/users/*/statut", "/api/users/*")
                         .hasRole("ADMIN")
                         .pathMatchers(HttpMethod.PUT, "/api/users/*/profil-voyageur",

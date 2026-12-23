@@ -39,6 +39,7 @@ header small b{color:var(--violet)}
 h1{font-size:28px;margin:4px 0 0;color:var(--ink);font-weight:800;letter-spacing:-.03em}
 .top-actions{display:flex;align-items:center;gap:10px}
 .top-search{display:flex;align-items:center;gap:9px;width:280px;flex-shrink:0;white-space:nowrap;height:44px;padding:0 14px;border-radius:12px;background:#fff;border:1px solid var(--line);color:var(--text-soft);font-size:13.5px}
+.top-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--text);font:inherit}
 .top-search svg,.top-btn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .top-search kbd{margin-left:auto;font:600 11px inherit;padding:2px 7px;border-radius:6px;background:var(--bg);border:1px solid var(--line);color:var(--text-soft)}
 .top-btn{position:relative;width:44px;height:44px;display:grid;place-items:center;border-radius:12px;background:#fff;border:1px solid var(--line);color:var(--text);cursor:pointer;transition:border-color .15s,color .15s}

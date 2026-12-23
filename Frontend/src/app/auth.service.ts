@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import { API_BASE_URL } from './config';
 
 export interface RegisterRequest {
   nom: string;
@@ -27,11 +28,11 @@ interface AuthResponse {
 }
 
 const TOKEN_STORAGE_KEY = 'stayeasy.accessToken';
-const AUTH_API = 'http://localhost:9000/api/auth';
+const AUTH_API = `${API_BASE_URL}/api/auth`;
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
-  private readonly localPreview =
+  private readonly localPreviewRequested =
     ['localhost', '127.0.0.1'].includes(window.location.hostname) &&
     window.location.port === '4300' &&
     new URLSearchParams(window.location.search).get('auth') === 'off';
@@ -41,7 +42,7 @@ export class AuthService {
   async init(): Promise<void> {
     if (this.initialized) return;
     this.initialized = true;
-    if (this.localPreview) return;
+    if (this.localPreviewMode) return;
 
     const storedToken = sessionStorage.getItem(TOKEN_STORAGE_KEY);
     if (!storedToken) return;
@@ -58,15 +59,21 @@ export class AuthService {
     }
   }
 
-  get localPreviewMode(): boolean { return this.localPreview; }
-  get authenticated(): boolean { return this.localPreview || this.isTokenValid(); }
-  get token(): string | undefined { return this.authenticated && !this.localPreview ? sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? undefined : undefined; }
+  get localPreviewMode(): boolean {
+    return this.localPreviewRequested && !sessionStorage.getItem(TOKEN_STORAGE_KEY);
+  }
+  get authenticated(): boolean { return this.localPreviewMode || this.isTokenValid(); }
+  get token(): string | undefined { return this.authenticated && !this.localPreviewMode ? sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? undefined : undefined; }
   get subject(): string | undefined { return this.claims?.sub; }
   get email(): string | undefined { return this.claims?.email; }
   get givenName(): string | undefined { return this.claims?.given_name; }
   get familyName(): string | undefined { return this.claims?.family_name; }
-  get username(): string { return this.localPreview ? 'Démo locale' : this.claims?.preferred_username ?? this.email ?? 'Utilisateur'; }
-  get roles(): string[] { return this.claims?.realm_access?.roles ?? []; }
+  get username(): string { return this.localPreviewMode ? 'Démo locale' : this.claims?.preferred_username ?? this.email ?? 'Utilisateur'; }
+  get roles(): string[] {
+    return this.localPreviewMode
+      ? ['VOYAGEUR_ETUDIANT']
+      : this.claims?.realm_access?.roles ?? [];
+  }
 
   hasRole(role: string): boolean { return this.roles.includes(role); }
 
@@ -91,7 +98,7 @@ export class AuthService {
   }
 
   async refresh(): Promise<void> {
-    if (this.localPreview) return;
+    if (this.localPreviewMode) return;
     if (this.claims && !this.isTokenValid()) {
       this.clearSession();
       throw new Error('Votre session a expiré. Reconnectez-vous.');

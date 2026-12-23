@@ -5,7 +5,8 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "test": "jest"
+    "test": "jest",
+    "demo:accounts": "node scripts/create-demo-accounts.js"
   },
   "dependencies": {
     "amqplib": "^0.10.4",

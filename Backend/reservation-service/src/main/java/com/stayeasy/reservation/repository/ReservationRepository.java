@@ -19,4 +19,9 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     @Query("select count(r)>0 from Reservation r where r.roomId=:roomId and r.id<>:excludeId and r.status in ('PENDING','CONFIRMED') and r.checkIn<:cout and r.checkOut>:cin")
     boolean overlapsExcluding(@Param("roomId") Long roomId, @Param("cin") LocalDate cin,
                               @Param("cout") LocalDate cout, @Param("excludeId") Long excludeId);
+
+    @Query("select count(r)>0 from Reservation r where r.roomId in :roomIds "
+            + "and r.status in ('PENDING','CONFIRMED') and r.checkOut>=:today")
+    boolean hasUpcomingReservations(@Param("roomIds") List<Long> roomIds,
+                                    @Param("today") LocalDate today);
 }

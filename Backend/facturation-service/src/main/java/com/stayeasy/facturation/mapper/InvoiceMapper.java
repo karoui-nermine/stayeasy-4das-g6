@@ -20,6 +20,10 @@ public class InvoiceMapper {
         r.setUserId(e.getUserId());
         r.setOwnerId(e.getOwnerId());
         r.setCustomerName(e.getCustomerName());
+        r.setSubtotalAmount(e.getSubtotalAmount() != null ? e.getSubtotalAmount() : e.getTotalAmount());
+        r.setDiscountAmount(e.getDiscountAmount() != null ? e.getDiscountAmount() : BigDecimal.ZERO);
+        r.setDiscountPercent(e.getDiscountPercent() != null ? e.getDiscountPercent() : 0);
+        r.setPromoCode(e.getPromoCode());
         r.setTotalAmount(e.getTotalAmount());
         r.setCurrency(e.getCurrency());
         r.setPaymentUrl(e.getPaymentUrl());
@@ -37,7 +41,11 @@ public class InvoiceMapper {
         i.setUserId(String.valueOf(m.get("userId")));
         i.setOwnerId(String.valueOf(m.get("ownerId")));
         i.setCustomerName(String.valueOf(m.get("customerName")));
-        i.setTotalAmount(new BigDecimal(String.valueOf(m.get("totalAmount"))));
+        BigDecimal totalAmount = new BigDecimal(String.valueOf(m.get("totalAmount")));
+        i.setSubtotalAmount(totalAmount);
+        i.setDiscountAmount(BigDecimal.ZERO);
+        i.setDiscountPercent(0);
+        i.setTotalAmount(totalAmount);
         i.setExpiresAt(LocalDateTime.parse(String.valueOf(m.get("expiresAt"))));
         i.setPaymentUrl("http://localhost:3000/#pay-" + i.getInvoiceNumber());
         return i;
