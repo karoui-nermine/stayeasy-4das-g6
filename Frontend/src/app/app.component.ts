@@ -13,10 +13,11 @@ import { RoomsComponent } from './rooms.component';
 import { InvoicesComponent } from './invoices.component';
 import { WheelGameComponent } from './wheel-game.component';
 import { AppSection, canAccessSection } from './role-access';
+import { MaintenanceComponent } from './maintenance/maintenance.component';
 
 type Section = AppSection;
 @Component({
-  selector: 'app-root', standalone: true, imports: [CommonModule, FormsModule, NotificationsComponent, DashboardComponent, LandingComponent, AuthDialogComponent, ReservationsComponent, AccommodationsComponent, RoomsComponent, InvoicesComponent, WheelGameComponent],
+  selector: 'app-root', standalone: true, imports: [CommonModule, FormsModule, NotificationsComponent, DashboardComponent, LandingComponent, AuthDialogComponent, ReservationsComponent, AccommodationsComponent, RoomsComponent, InvoicesComponent, WheelGameComponent, MaintenanceComponent],
   template: `
   <app-landing *ngIf="ready && !auth.authenticated"
     (loginRequested)="showAuth('login')" (registerRequested)="showAuth('register')"></app-landing>
@@ -87,7 +88,8 @@ type Section = AppSection;
         [searchQuery]="searchQuery" (loginRequested)="showAuth('login')"></app-reservations>
       <app-invoices *ngIf="section==='factures'"></app-invoices>
       <app-wheel-game *ngIf="section==='jeu'"></app-wheel-game>
-      <section class="panel" *ngIf="section!=='notifications' && section!=='dashboard' && section!=='reservations' && section!=='hebergements' && section!=='chambres' && section!=='factures' && section!=='jeu'">
+      <app-maintenance *ngIf="section==='maintenance'"></app-maintenance>
+      <section class="panel" *ngIf="section!=='notifications' && section!=='dashboard' && section!=='reservations' && section!=='hebergements' && section!=='chambres' && section!=='factures' && section!=='jeu' && section!=='maintenance'">
         <div class="panel-head"><div><h2>{{title}}</h2><p>Consultez les informations disponibles depuis les microservices StayEasy.</p></div>
           <button class="primary" (click)="load()">Actualiser</button></div>
         <div class="table-wrap" *ngIf="rows.length; else empty">
@@ -199,7 +201,7 @@ export class AppComponent {
   async load(): Promise<void> {
     this.error = ''; this.rows = [];
     if (this.section === 'notifications' || this.section === 'dashboard' || this.section === 'reservations') return;
-    if (this.section === 'hebergements' || this.section === 'chambres') return;
+    if (this.section === 'hebergements' || this.section === 'chambres' || this.section === 'maintenance') return;
     const paths: Partial<Record<Section,string>> = {
       factures:'/api/invoices', colocation:'/api/v1/shared-stays',
       maintenance:'/api/maintenances'

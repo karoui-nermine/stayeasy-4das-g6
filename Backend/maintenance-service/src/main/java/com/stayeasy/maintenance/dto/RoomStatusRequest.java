@@ -4,7 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/** Corps envoye a accommodation-service pour changer le statut d'une chambre. */
+/** Corps envoyé à Accommodation pour changer le statut d'une chambre : { "status": "EN_MAINTENANCE" } */
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
