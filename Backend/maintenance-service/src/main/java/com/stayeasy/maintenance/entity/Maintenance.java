@@ -10,10 +10,7 @@ import lombok.Setter;
 
 import java.time.LocalDateTime;
 
-/**
- * Une demande de maintenance = une ligne de la table "maintenance" dans MySQL.
- * Hibernate crée/complète la table tout seul (spring.jpa.hibernate.ddl-auto=update).
- */
+
 @Entity
 @Table(name = "maintenance")
 @Getter
