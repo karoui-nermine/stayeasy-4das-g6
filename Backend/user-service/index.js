@@ -18,6 +18,9 @@ const INTERNAL_API_TOKEN = process.env.INTERNAL_API_TOKEN || '';
 const ROLES = ['VOYAGEUR_ETUDIANT', 'PROPRIETAIRE', 'EQUIPE_TECHNIQUE'];
 const STATUTS = ['ACTIF', 'SUSPENDU', 'DESACTIVE'];
 const pool = new Pool({ connectionString: process.env.DB_URL || 'postgresql://stayeasy:stayeasy@localhost:5432/user_db' });
+// Une connexion PostgreSQL inactive coupée (veille du PC, redémarrage de la base) ne doit pas arrêter
+// le service : le pool l'écarte et en ouvre une nouvelle à la prochaine requête.
+pool.on('error', error => console.error('PostgreSQL : connexion inactive perdue :', error.message));
 const app = express();
 app.use(express.json({ limit: '16kb' }));
 
@@ -83,6 +86,41 @@ function requireOwnerOrAdmin(req, res, next) {
 
 function validEmail(value) {
   return typeof value === 'string' && value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+}
+
+// RabbitMQ : si la connexion est coupée (veille du PC, redémarrage de RabbitMQ), le service
+// ne s'arrête plus ; il se reconnecte tout seul toutes les 5 secondes.
+let rabbitRetry = null;
+
+function scheduleRabbitReconnect() {
+  if (!rabbitRetry) rabbitRetry = setTimeout(connectRabbit, 5000);
+}
+
+async function connectRabbit() {
+  rabbitRetry = null;
+  let connection;
+  try {
+    connection = await amqp.connect(process.env.RABBIT_URL || 'amqp://guest:guest@localhost:5672');
+    connection.on('error', error => console.error('RabbitMQ : connexion en erreur :', error.message));
+    connection.on('close', () => {
+      channel = null;
+      console.warn('RabbitMQ : connexion fermée, nouvelle tentative dans 5 s');
+      scheduleRabbitReconnect();
+    });
+    const newChannel = await connection.createChannel();
+    newChannel.on('error', error => console.error('RabbitMQ : canal en erreur :', error.message));
+    newChannel.on('close', () => {
+      if (channel === newChannel) channel = null;
+      connection.close().catch(() => {});
+    });
+    await newChannel.assertExchange('stayeasy.events', 'topic', { durable: true });
+    channel = newChannel;
+    console.log('RabbitMQ connecté');
+  } catch (error) {
+    console.error('RabbitMQ indisponible :', error.message);
+    if (connection) connection.close().catch(() => {});
+    scheduleRabbitReconnect();
+  }
 }
 
 function publishRegistered(user) {
@@ -271,13 +309,7 @@ async function start() {
   await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT');
   await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS users_email_unique ON users(lower(email)) WHERE email IS NOT NULL');
 
-  try {
-    const connection = await amqp.connect(process.env.RABBIT_URL || 'amqp://guest:guest@localhost:5672');
-    channel = await connection.createChannel();
-    await channel.assertExchange('stayeasy.events', 'topic', { durable: true });
-  } catch (error) {
-    console.error('RabbitMQ indisponible :', error.message);
-  }
+  await connectRabbit();
 
   app.listen(PORT, () => console.log(`USER sur ${PORT}`));
   new Eureka({
