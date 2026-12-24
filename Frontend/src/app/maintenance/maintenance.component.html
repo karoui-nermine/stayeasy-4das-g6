@@ -7,12 +7,10 @@
      ===================================================================== -->
 <div class="mt">
 
-  <!-- ============================== EN-TÊTE + ONGLETS ============================== -->
+  <!-- ============================== ONGLETS ==============================
+       Le titre « Maintenance » et le fil d'Ariane sont déjà affichés par l'en-tête
+       commun de l'application (app.component.ts) : ici, seulement les 2 onglets. -->
   <header class="topbar">
-    <div>
-      <p class="crumb">StayEasy <i>/</i> Maintenance <i>/</i> <b>{{ view === 'suivi' ? 'Suivi des interventions' : 'Vue d’ensemble' }}</b></p>
-      <h1 class="page-title">{{ view === 'suivi' ? 'Suivi des interventions' : 'Maintenance' }}</h1>
-    </div>
     <nav class="tabs" aria-label="Pages de la rubrique Maintenance">
       <button type="button" *ngFor="let p of pages" class="tab" [class.active]="view === p.id"
               [attr.aria-current]="view === p.id ? 'page' : null" [attr.title]="p.sub" (click)="go(p.id)">

@@ -161,32 +161,14 @@ header, footer { display: block; margin: 0; text-align: left; color: inherit; fo
 }
 
 // =====================================================================
-//  EN-TÊTE DE PAGE + ONGLETS
+//  ONGLETS (le titre de la page est affiché par l'en-tête commun)
 // =====================================================================
 .topbar {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
+  justify-content: flex-start;
+  align-items: center;
   gap: 16px;
   flex-wrap: wrap;
-}
-
-.crumb {
-  margin: 0;
-  font-size: 13px;
-  color: var(--soft);
-
-  i { margin: 0 6px; font-style: normal; color: #c2b8cf; }
-  b { color: var(--ink); font-weight: 700; }
-}
-
-.page-title {
-  margin: 6px 0 0;
-  font-size: 30px;
-  line-height: 1.1;
-  letter-spacing: -.02em;
-  font-weight: 800;
-  color: var(--ink);
 }
 
 .tabs {
