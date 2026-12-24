@@ -95,8 +95,10 @@ export const STATUS_INFO: Record<MaintenanceStatus, { label: string; hint: strin
   CANCELLED: { label: 'Annulée', hint: 'Abandonnée : la chambre est libérée', tone: 'grey', icon: 'stop' },
 };
 
-/** Photo d'illustration (dossier src/assets/maintenance, crédits dans CREDITS.md). */
-export const photo = (name: string): string => `assets/maintenance/${name}.jpg`;
+/** Nom d'une photo d'illustration (src/assets/maintenance, crédits dans CREDITS.md).
+ *  L'image est affichée par le SCSS : <span class="ph" [attr.data-photo]="nom">. */
+export type PhotoName = 'hero' | 'signaler' | 'technicien' | 'notification' | 'plomberie' | 'electricite'
+  | 'climatisation' | 'chauffage' | 'serrurerie' | 'autre';
 
 /** Changements de statut autorisés (on avance toujours, jamais de retour en arrière). */
 export function canMoveTo(from: MaintenanceStatus, to: MaintenanceStatus): boolean {
@@ -109,13 +111,13 @@ export function canMoveTo(from: MaintenanceStatus, to: MaintenanceStatus): boole
 
 export const TYPE_ORDER: MaintenanceType[] = ['PLOMBERIE', 'ELECTRICITE', 'CLIMATISATION', 'CHAUFFAGE', 'SERRURERIE', 'AUTRE'];
 
-export const TYPE_INFO: Record<MaintenanceType, { label: string; icon: string; example: string; photo: string }> = {
-  PLOMBERIE: { label: 'Plomberie', icon: 'drop', example: 'Fuite d’eau, WC bouché', photo: photo('plomberie') },
-  ELECTRICITE: { label: 'Électricité', icon: 'bolt', example: 'Prise, lumière, disjoncteur', photo: photo('electricite') },
-  CLIMATISATION: { label: 'Climatisation', icon: 'snow', example: 'Climatiseur en panne', photo: photo('climatisation') },
-  CHAUFFAGE: { label: 'Chauffage', icon: 'flame', example: 'Radiateur, chauffe-eau', photo: photo('chauffage') },
-  SERRURERIE: { label: 'Serrurerie', icon: 'key', example: 'Serrure, clé, porte', photo: photo('serrurerie') },
-  AUTRE: { label: 'Autre', icon: 'dots', example: 'Tout le reste', photo: photo('autre') },
+export const TYPE_INFO: Record<MaintenanceType, { label: string; icon: string; example: string; photo: PhotoName }> = {
+  PLOMBERIE: { label: 'Plomberie', icon: 'drop', example: 'Fuite d’eau, WC bouché', photo: 'plomberie' },
+  ELECTRICITE: { label: 'Électricité', icon: 'bolt', example: 'Prise, lumière, disjoncteur', photo: 'electricite' },
+  CLIMATISATION: { label: 'Climatisation', icon: 'snow', example: 'Climatiseur en panne', photo: 'climatisation' },
+  CHAUFFAGE: { label: 'Chauffage', icon: 'flame', example: 'Radiateur, chauffe-eau', photo: 'chauffage' },
+  SERRURERIE: { label: 'Serrurerie', icon: 'key', example: 'Serrure, clé, porte', photo: 'serrurerie' },
+  AUTRE: { label: 'Autre', icon: 'dots', example: 'Tout le reste', photo: 'autre' },
 };
 
 export const PRIORITY_ORDER: MaintenancePriority[] = ['LOW', 'MEDIUM', 'HIGH'];

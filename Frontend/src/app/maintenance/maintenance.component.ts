@@ -7,7 +7,7 @@ import { AuthService } from '../auth.service';
 import {
   ApiError, AppNotification, Maintenance, MaintenanceDetails, MaintenanceForm, MaintenancePriority,
   MaintenanceStats, MaintenanceStatus, MaintenanceType, PRIORITY_INFO, PRIORITY_ORDER, Room,
-  STATUS_INFO, STATUS_ORDER, TECHNICIANS, TYPE_INFO, TYPE_ORDER, canMoveTo, photo
+  STATUS_INFO, STATUS_ORDER, TECHNICIANS, TYPE_INFO, TYPE_ORDER, canMoveTo
 } from './maintenance.models';
 
 /** Les 2 pages de la rubrique (adresse : #maintenance et #maintenance/suivi). */
@@ -67,7 +67,6 @@ export class MaintenanceComponent implements OnInit {
   readonly pages = PAGES;
   readonly steps = STEPS;
   readonly statusBadge = STATUS_BADGE;
-  readonly photo = photo;
   /** Ex. « Vendredi 18 décembre 2026 » */
   readonly today = capitalize(new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
 

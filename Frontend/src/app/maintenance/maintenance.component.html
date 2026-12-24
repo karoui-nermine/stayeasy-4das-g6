@@ -3,7 +3,7 @@
      1. Vue d'ensemble          (#maintenance)       : accueil, chiffres clés, étapes illustrées
      2. Suivi des interventions (#maintenance/suivi) : tableau par statut
      + fenêtres latérales (signalement, fiche détaillée) et messages
-     Photos : src/assets/maintenance (crédits dans CREDITS.md)
+     Photos : src/assets/maintenance (crédits dans CREDITS.md), affichées par le SCSS (classe .ph + data-photo)
      ===================================================================== -->
 <div class="mt">
 
@@ -38,7 +38,7 @@
 
   <!-- Bandeau d'accueil -->
   <section class="hero">
-    <img class="hero-photo" [src]="photo('hero')" alt="" aria-hidden="true" />
+    <span class="ph hero-photo" data-photo="hero" aria-hidden="true"></span>
     <div class="hero-copy">
       <span class="chip"><mt-icon name="calendar" [size]="14" /> {{ today }}</span>
       <h2>Bonjour, {{ auth.username | titlecase }}</h2>
@@ -101,7 +101,7 @@
       <ul class="feed" *ngIf="latest.length; else noFeed">
         <li *ngFor="let m of latest; trackBy: trackById">
           <button type="button" class="feed-item" (click)="openDetails(m)" title="Ouvrir la fiche">
-            <img class="thumb" [src]="typeInfo[m.type].photo" [alt]="typeInfo[m.type].label" loading="lazy" />
+            <span class="ph thumb" [attr.data-photo]="typeInfo[m.type].photo" role="img" [attr.aria-label]="typeInfo[m.type].label"></span>
             <span class="feed-txt">
               <b>{{ m.title }}</b>
               <small>{{ roomLabel(m.roomId) }} · {{ typeInfo[m.type].label }} · {{ ago(m.updatedAt ?? m.reportDate) }}</small>
@@ -153,7 +153,7 @@
     <ol class="steps">
       <li class="step" *ngFor="let st of steps; let i = index">
         <div class="step-photo">
-          <img [src]="photo(st.photo)" [alt]="st.alt" loading="lazy" />
+          <span class="ph" [attr.data-photo]="st.photo" role="img" [attr.aria-label]="st.alt"></span>
           <span class="step-n">Étape {{ i + 1 }}</span>
         </div>
         <div class="step-body">
@@ -173,7 +173,7 @@
     <div class="type-grid">
       <button type="button" class="type-tile" *ngFor="let t of typeOrder" (click)="showType(t)"
               [attr.title]="'Voir les demandes « ' + typeInfo[t].label + ' »'">
-        <img [src]="typeInfo[t].photo" alt="" loading="lazy" />
+        <span class="ph" [attr.data-photo]="typeInfo[t].photo" aria-hidden="true"></span>
         <span class="type-count">{{ typeCount(t) }}</span>
         <span class="type-over">
           <b><mt-icon [name]="typeInfo[t].icon" [size]="15" /> {{ typeInfo[t].label }}</b>
@@ -189,7 +189,7 @@
        ====================================================================== -->
   <ng-container *ngIf="view === 'suivi'">
   <section class="hero banner">
-    <img class="hero-photo" [src]="photo('technicien')" alt="" aria-hidden="true" />
+    <span class="ph hero-photo" data-photo="technicien" aria-hidden="true"></span>
     <div class="hero-copy">
       <button type="button" class="chip as-btn" (click)="go('accueil')"><mt-icon name="back" [size]="14" /> Vue d’ensemble</button>
       <h2>Faites avancer chaque demande</h2>
@@ -243,7 +243,7 @@
                draggable="true" (dragstart)="onDragStart($event, m)" (dragend)="onDragEnd()"
                [class.busy]="busy.has(m.id)" [class.dragging]="dragged?.id === m.id" (click)="openDetails(m)">
         <div class="card-top">
-          <img class="thumb small" [src]="typeInfo[m.type].photo" [alt]="typeInfo[m.type].label" [attr.title]="typeInfo[m.type].label" draggable="false" />
+          <span class="ph thumb small" [attr.data-photo]="typeInfo[m.type].photo" role="img" [attr.aria-label]="typeInfo[m.type].label" [attr.title]="typeInfo[m.type].label"></span>
           <span class="card-id">#{{ m.id }}</span>
           <span class="room" [attr.title]="roomLabel(m.roomId)"><mt-icon name="bed" [size]="13" /> {{ roomShort(m.roomId) }}</span>
           <span class="prio" [attr.title]="'Priorité ' + priorityInfo[m.priority].label">{{ priorityInfo[m.priority].label }}</span>
@@ -305,7 +305,7 @@
   <div class="scrim" *ngIf="createOpen" (click)="createOpen = false"></div>
   <aside class="drawer" *ngIf="createOpen" role="dialog" aria-label="Signaler un problème">
     <header class="drawer-head">
-      <img class="head-photo" [src]="photo('signaler')" alt="" aria-hidden="true" />
+      <span class="ph head-photo" data-photo="signaler" aria-hidden="true"></span>
       <div class="head-txt">
         <span class="chip">Nouvelle demande</span>
         <h2>Signaler un problème</h2>
@@ -339,7 +339,7 @@
         <div class="types">
           <button type="button" *ngFor="let t of typeOrder" class="type-pick" [class.selected]="form.type === t" (click)="form.type = t">
             <span class="type-photo">
-              <img [src]="typeInfo[t].photo" alt="" loading="lazy" />
+              <span class="ph" [attr.data-photo]="typeInfo[t].photo" aria-hidden="true"></span>
               <span class="type-check" *ngIf="form.type === t"><mt-icon name="check" [size]="13" [stroke]="3" /></span>
             </span>
             <span class="type-txt">
@@ -389,7 +389,7 @@
   <div class="scrim" *ngIf="selected" (click)="closeDetails()"></div>
   <aside class="drawer" *ngIf="selected as m" role="dialog" [attr.aria-label]="'Demande ' + m.id">
     <header class="drawer-head">
-      <img class="head-photo" [src]="typeInfo[m.type].photo" alt="" aria-hidden="true" />
+      <span class="ph head-photo" [attr.data-photo]="typeInfo[m.type].photo" aria-hidden="true"></span>
       <div class="head-txt">
         <span class="chip">Demande #{{ m.id }} · {{ typeInfo[m.type].label }} · priorité {{ priorityInfo[m.priority].label | lowercase }}</span>
         <h2>{{ m.title }}</h2>
