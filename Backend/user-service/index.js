@@ -111,6 +111,8 @@ app.post('/api/auth/register', wrap(async (req, res) => {
   const nom = typeof body.nom === 'string' ? body.nom.trim() : '';
   const prenom = typeof body.prenom === 'string' ? body.prenom.trim() : '';
   const telephone = typeof body.telephone === 'string' ? body.telephone.trim() : '';
+  // Rôle choisi dans « Créer un compte » : seulement un rôle de la liste ROLES (jamais ADMIN).
+  const role = ROLES.includes(body.role) ? body.role : 'VOYAGEUR_ETUDIANT';
 
   if (!validEmail(email)) return res.status(400).json({ error: 'Adresse e-mail invalide.' });
   if (password.length < 10 || password.length > 128) {
@@ -123,8 +125,8 @@ app.post('/api/auth/register', wrap(async (req, res) => {
   const passwordHash = await hashPassword(password);
   const result = await pool.query(
     `INSERT INTO users(keycloak_id,password_hash,nom,prenom,email,telephone,role,statut)
-     VALUES(NULL,$1,$2,$3,$4,$5,'VOYAGEUR_ETUDIANT','ACTIF') RETURNING *`,
-    [passwordHash, nom, prenom, email, telephone || null],
+     VALUES(NULL,$1,$2,$3,$4,$5,$6,'ACTIF') RETURNING *`,
+    [passwordHash, nom, prenom, email, telephone || null, role],
   );
   const user = result.rows[0];
   publishRegistered(user);

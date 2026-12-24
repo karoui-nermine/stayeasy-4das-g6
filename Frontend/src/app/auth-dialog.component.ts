@@ -54,6 +54,13 @@ export type AuthMode = 'login' | 'register';
               <label *ngIf="mode === 'register'">{{t('phone')}}
                 <input name="telephone" type="tel" [(ngModel)]="telephone" maxlength="30" autocomplete="tel">
               </label>
+              <label *ngIf="mode === 'register'">{{t('roleLabel')}}
+                <select name="role" [(ngModel)]="role" required>
+                  <option value="VOYAGEUR_ETUDIANT">{{t('roleTraveller')}}</option>
+                  <option value="PROPRIETAIRE">{{t('roleOwner')}}</option>
+                  <option value="EQUIPE_TECHNIQUE">{{t('roleTech')}}</option>
+                </select>
+              </label>
               <label>{{t('password')}}
                 <span class="password-field">
                 <input name="password" [type]="showPassword ? 'text' : 'password'" [(ngModel)]="password" required
@@ -130,6 +137,8 @@ export type AuthMode = 'login' | 'register';
     input{box-sizing:border-box;width:100%;padding:9px 11px;border:1px solid #dcd5df;border-radius:2px;background:#f8fbfa;color:#34283b;font:inherit;font-size:12px;font-weight:400;outline:none}
     input:focus{border-color:#66a9a9;box-shadow:0 0 0 2px #66a9a922}
     input::placeholder{color:#a59ba7}
+    form select{box-sizing:border-box;width:100%;padding:9px 11px;border:1px solid #dcd5df;border-radius:2px;background:#f8fbfa;color:#34283b;font:inherit;font-size:12px;font-weight:400;outline:none;cursor:pointer}
+    form select:focus{border-color:#66a9a9;box-shadow:0 0 0 2px #66a9a922}
     .password-field{position:relative;display:block}
     .password-field input{padding-right:60px}
     .reveal-password{position:absolute;top:50%;right:9px;transform:translateY(-50%);border:0;background:transparent;color:#684782;font:inherit;font-size:10px;font-weight:800;cursor:pointer}
@@ -189,6 +198,7 @@ export class AuthDialogComponent {
   nom = '';
   prenom = '';
   telephone = '';
+  role: 'VOYAGEUR_ETUDIANT' | 'PROPRIETAIRE' | 'EQUIPE_TECHNIQUE' = 'VOYAGEUR_ETUDIANT';
   error = '';
   busy = false;
   showPassword = false;
@@ -218,6 +228,8 @@ export class AuthDialogComponent {
       serviceUnavailable: 'Le service User est indisponible. Vérifiez que l’API Gateway est démarrée.',
       invalidCredentials: 'Adresse e-mail ou mot de passe incorrect.',
       duplicateEmail: 'Cette adresse e-mail est déjà utilisée.',
+      roleLabel: 'Je m’inscris en tant que', roleTraveller: 'Voyageur / Étudiant',
+      roleOwner: 'Propriétaire', roleTech: 'Équipe technique',
     },
     en: {
       login: 'Sign in', register: 'Create account', close: 'Close', language: 'Language',
@@ -241,6 +253,8 @@ export class AuthDialogComponent {
       serviceUnavailable: 'The User service is unavailable. Check that the API Gateway is running.',
       invalidCredentials: 'Email address or password is incorrect.',
       duplicateEmail: 'This email address is already in use.',
+      roleLabel: 'I am signing up as', roleTraveller: 'Traveller / Student',
+      roleOwner: 'Owner', roleTech: 'Technical team',
     },
     ar: {
       login: 'تسجيل الدخول', register: 'إنشاء حساب', close: 'إغلاق', language: 'اللغة',
@@ -264,6 +278,8 @@ export class AuthDialogComponent {
       serviceUnavailable: 'خدمة المستخدم غير متاحة. تحقق من تشغيل بوابة API.',
       invalidCredentials: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
       duplicateEmail: 'عنوان البريد الإلكتروني مستخدم بالفعل.',
+      roleLabel: 'أسجّل بصفتي', roleTraveller: 'مسافر / طالب',
+      roleOwner: 'مالك', roleTech: 'الفريق التقني',
     },
   };
 
@@ -297,6 +313,7 @@ export class AuthDialogComponent {
           nom: this.nom.trim(),
           prenom: this.prenom.trim(),
           telephone: this.telephone.trim(),
+          role: this.role,
         });
       }
       this.signedIn.emit();

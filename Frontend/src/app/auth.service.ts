@@ -7,6 +7,7 @@ export interface RegisterRequest {
   email: string;
   telephone: string;
   password: string;
+  role?: 'VOYAGEUR_ETUDIANT' | 'PROPRIETAIRE' | 'EQUIPE_TECHNIQUE';
 }
 
 interface TokenClaims {
