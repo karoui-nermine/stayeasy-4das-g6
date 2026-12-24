@@ -2,6 +2,7 @@ package com.stayeasy.colocation.dto;
 
 import lombok.Data;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 public class GroupVoteResponse {
@@ -10,5 +11,5 @@ public class GroupVoteResponse {
     private String title;
     private LocalDateTime deadline;
     private String status;
-    private String options;
+    private List<String> options;
 }

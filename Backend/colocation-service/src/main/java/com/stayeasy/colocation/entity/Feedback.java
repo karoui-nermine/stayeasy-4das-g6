@@ -6,6 +6,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
+@Table(uniqueConstraints = @UniqueConstraint(name = "uk_feedback_stay_user", columnNames = {"shared_stay_id", "user_id"}))
 @Getter
 @Setter
 @NoArgsConstructor

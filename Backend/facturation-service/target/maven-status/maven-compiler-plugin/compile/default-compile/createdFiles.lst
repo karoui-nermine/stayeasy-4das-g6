@@ -1,0 +1,17 @@
+com\stayeasy\facturation\mapper\InvoiceMapper.class
+com\stayeasy\facturation\listener\ReservationListener.class
+com\stayeasy\facturation\exception\ResourceNotFoundException.class
+com\stayeasy\facturation\service\EventPublisher.class
+com\stayeasy\facturation\exception\ConflictException.class
+com\stayeasy\facturation\exception\GlobalExceptionHandler.class
+com\stayeasy\facturation\repository\InvoiceRepository.class
+com\stayeasy\facturation\config\RabbitConfig.class
+com\stayeasy\facturation\FacturationApplication.class
+com\stayeasy\facturation\exception\BadRequestException.class
+com\stayeasy\facturation\exception\ErrorResponse.class
+com\stayeasy\facturation\config\OpenApiConfig.class
+com\stayeasy\facturation\dto\InvoiceResponse.class
+com\stayeasy\facturation\controller\InvoiceController.class
+com\stayeasy\facturation\entity\Invoice.class
+com\stayeasy\facturation\exception\ServiceUnavailableException.class
+com\stayeasy\facturation\service\InvoiceService.class

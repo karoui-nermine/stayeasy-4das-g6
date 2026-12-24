@@ -8,6 +8,7 @@ import lombok.Setter;
 import java.time.LocalDate;
 
 @Entity
+@Table(uniqueConstraints = @UniqueConstraint(name = "uk_stay_member_user", columnNames = {"shared_stay_id", "user_id"}))
 @Getter
 @Setter
 @NoArgsConstructor

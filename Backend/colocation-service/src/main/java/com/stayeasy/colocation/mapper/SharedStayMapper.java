@@ -19,7 +19,6 @@ public class SharedStayMapper {
         e.setMaxParticipants(r.getMaxParticipants());
         e.setExperienceType(r.getExperienceType());
         e.setAccommodationId(r.getAccommodationId());
-        e.setCreatorId(r.getCreatorId());
         return e;
     }
 

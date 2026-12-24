@@ -1,52 +1,97 @@
-import { Component } from '@angular/core';
+import { Component, ElementRef, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from './auth.service';
 import { ApiService } from './api.service';
+import { AppNotification, KIND_META, NotificationsComponent, notificationKind, relativeTime } from './notifications.component';
+import { DashboardComponent } from './dashboard.component';
+import { LandingComponent } from './landing.component';
+import { AuthDialogComponent, AuthMode } from './auth-dialog.component';
+import { ReservationsComponent } from './reservation/reservations.component';
+import { AccommodationsComponent } from './accommodations.component';
+import { RoomsComponent } from './rooms.component';
+import { InvoicesComponent } from './invoices.component';
+import { WheelGameComponent } from './wheel-game.component';
+import { AppSection, canAccessSection } from './role-access';
 import { MaintenanceComponent } from './maintenance/maintenance.component';
-import { MtIconComponent } from './maintenance/mt-icon.component';
+import { ColocationComponent } from './colocation.component';
 
-type Section = 'dashboard'|'hebergements'|'reservations'|'factures'|'notifications'|'colocation'|'maintenance';
+type Section = AppSection;
 @Component({
-  selector: 'app-root', standalone: true, imports: [CommonModule, FormsModule, MaintenanceComponent, MtIconComponent],
+  selector: 'app-root', standalone: true, imports: [CommonModule, FormsModule, NotificationsComponent, DashboardComponent, LandingComponent, AuthDialogComponent, ReservationsComponent, AccommodationsComponent, RoomsComponent, InvoicesComponent, WheelGameComponent, MaintenanceComponent, ColocationComponent],
   template: `
-  <div class="layout" *ngIf="ready; else loading">
+  <app-landing *ngIf="ready && !auth.authenticated"
+    (loginRequested)="showAuth('login')" (registerRequested)="showAuth('register')"></app-landing>
+  <app-auth-dialog *ngIf="authOpen && (!auth.authenticated || auth.localPreviewMode)" [mode]="authMode"
+    (modeChange)="authMode = $event" (close)="authOpen = false"
+    (signedIn)="onAuthenticated()"></app-auth-dialog>
+  <div class="layout" *ngIf="ready && auth.authenticated; else loadingOrNothing">
     <aside class="sidebar">
-      <div class="brand-row">
-        <div class="brand-tile" role="img" aria-label="Logo StayEasy"></div>
-        <div class="brand-txt"><strong>StayEasy</strong><small>ESPACE PERSONNEL</small></div>
-      </div>
-      <p class="nav-label">MENU</p>
-      <nav class="nav">
-        <button *ngFor="let item of menu" class="nav-item" [class.active]="section===item.id" (click)="open(item.id)">
-          <span class="nav-ico"><mt-icon [name]="item.icon" [size]="17" /></span>
-          <span class="nav-txt">{{item.label}}</span>
-          <em class="nav-badge" *ngIf="item.id==='notifications' && counts.notifications">{{counts.notifications}}</em>
-        </button>
-      </nav>
+      <div class="brand-row"><div class="brand" role="img" aria-label="Logo StayEasy"></div>StayEasy</div>
+      <p class="muted">Espace personnel</p>
+      <button *ngFor="let item of visibleMenu" [class.active]="section===item.id" (click)="open(item.id)" [attr.title]="item.label">
+        <svg viewBox="0 0 24 24"><path [attr.d]="item.icon"/></svg><span class="lbl">{{item.label}}</span>
+        <span class="badge" *ngIf="item.id==='notifications' && unread">{{unread}}</span>
+      </button>
       <div class="user">
-        <span class="avatar">{{initial}}</span>
-        <div class="user-txt"><b>{{auth.username}}</b><small>{{auth.localMode ? 'Mode local' : 'Connecté via Keycloak'}}</small></div>
-        <button class="logout" (click)="auth.logout()" title="Déconnexion" aria-label="Déconnexion"><mt-icon name="logout" [size]="17" /></button>
+        <span class="avatar">{{(auth.username || '?').charAt(0)}}</span>
+        <span><b>{{auth.username}}</b><small>{{auth.roleLabel}}</small></span>
+        <button class="logout" (click)="auth.logout()" title="Déconnexion" aria-label="Déconnexion">
+          <svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/></svg>
+        </button>
       </div>
     </aside>
     <main>
-      <header *ngIf="section!=='maintenance'"><div><p class="crumb">StayEasy <span>/</span> <b>{{title}}</b></p><h1>{{title}}</h1></div></header>
-      <p class="error" *ngIf="error">{{error}}</p>
-      <app-maintenance *ngIf="section==='maintenance'" />
-      <section class="welcome" *ngIf="section==='dashboard'">
-        <span class="welcome-chip">Bienvenue sur StayEasy</span>
-        <h2>Bonjour, {{auth.username | titlecase}}</h2>
-        <p>Retrouvez vos hébergements, réservations, factures et demandes de maintenance au même endroit.</p>
-        <button class="welcome-btn" (click)="open('hebergements')">Découvrir les hébergements <mt-icon name="arrow" [size]="16" /></button>
-      </section>
-      <section class="stats" *ngIf="section==='dashboard'">
-        <article class="stat"><span class="stat-ico"><mt-icon name="home" [size]="19" /></span><strong>{{counts.accommodations}}</strong><small>Hébergements</small></article>
-        <article class="stat"><span class="stat-ico"><mt-icon name="calendar" [size]="19" /></span><strong>{{counts.reservations}}</strong><small>Réservations</small></article>
-        <article class="stat"><span class="stat-ico"><mt-icon name="receipt" [size]="19" /></span><strong>{{counts.invoices}}</strong><small>Factures</small></article>
-        <article class="stat"><span class="stat-ico"><mt-icon name="bell" [size]="19" /></span><strong>{{counts.notifications}}</strong><small>Notifications</small></article>
-      </section>
-      <section class="panel" *ngIf="section!=='maintenance'">
+      <header>
+        <div><small>StayEasy <span>/</span> <b>{{title}}</b></small><h1>{{title}}</h1></div>
+        <div class="top-actions">
+          <form class="top-search" (ngSubmit)="search()">
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input #globalSearch [(ngModel)]="searchQuery" name="globalSearch" placeholder="Rechercher un séjour…" aria-label="Rechercher un hébergement">
+            <kbd>Ctrl K</kbd>
+          </form>
+          <div class="notif-wrap">
+            <button class="top-btn" [class.on]="notifOpen" (click)="toggleNotif()" title="Notifications" aria-label="Notifications" [attr.aria-expanded]="notifOpen">
+              <svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8Zm4.3 12a2 2 0 0 0 3.4 0"/></svg><i *ngIf="unread"></i>
+            </button>
+            <div class="notif-pop" *ngIf="notifOpen" role="dialog" aria-label="Notifications">
+              <div class="np-head">
+                <div><b>Notifications</b><small>{{unread ? unread + ' non lue' + (unread > 1 ? 's' : '') : 'Tout est lu'}}</small></div>
+                <button class="np-x" (click)="notifOpen=false" aria-label="Fermer">×</button>
+              </div>
+              <div class="np-list" *ngIf="notifState==='ok' && notifs.length; else npEmpty">
+                <button *ngFor="let n of notifs" class="np-item" [attr.data-kind]="kind(n)" [class.unread]="!n.readAt" (click)="openNotif(n)">
+                  <span class="np-ico"><svg viewBox="0 0 24 24"><path [attr.d]="kindMeta[kind(n)].icon"/></svg></span>
+                  <span class="np-body">
+                    <span class="np-row"><b>{{n.title}}</b><time>{{relative(n.createdAt)}}</time></span>
+                    <small>{{n.message}}</small>
+                  </span>
+                </button>
+              </div>
+              <ng-template #npEmpty>
+                <div class="np-empty">{{notifState==='loading' ? 'Chargement…' : notifState==='down' ? 'Service Notification indisponible' : 'Aucune notification'}}</div>
+              </ng-template>
+              <button class="np-all" (click)="notifOpen=false; open('notifications')">Voir toutes les notifications →</button>
+            </div>
+          </div>
+        </div>
+      </header>
+      <p class="error" *ngIf="error">{{error}} <button *ngIf="requiresLogin" type="button" (click)="showAuth('login')">Se connecter</button></p>
+      <app-dashboard *ngIf="section==='dashboard'" [refreshTrigger]="dataRefreshKey"
+        (navigate)="open($event)" (unreadChange)="unread=$event"></app-dashboard>
+      <app-notifications *ngIf="section==='notifications'" (unreadChange)="unread=$event"></app-notifications>
+      <app-accommodations *ngIf="section==='hebergements'" [refreshTrigger]="dataRefreshKey"
+        [searchQuery]="searchQuery"
+        (loginRequested)="showAuth('login')"></app-accommodations>
+      <app-rooms *ngIf="section==='chambres'" [refreshTrigger]="dataRefreshKey"
+        (loginRequested)="showAuth('login')"></app-rooms>
+      <app-reservations *ngIf="section==='reservations'" [refreshTrigger]="dataRefreshKey"
+        [searchQuery]="searchQuery" (loginRequested)="showAuth('login')"></app-reservations>
+      <app-invoices *ngIf="section==='factures'"></app-invoices>
+      <app-wheel-game *ngIf="section==='jeu'"></app-wheel-game>
+      <app-maintenance *ngIf="section==='maintenance'"></app-maintenance>
+      <app-colocation *ngIf="section==='colocation'"></app-colocation>
+      <section class="panel" *ngIf="section!=='notifications' && section!=='dashboard' && section!=='reservations' && section!=='hebergements' && section!=='chambres' && section!=='factures' && section!=='jeu' && section!=='maintenance' && section!=='colocation'">
         <div class="panel-head"><div><h2>{{title}}</h2><p>Consultez les informations disponibles depuis les microservices StayEasy.</p></div>
           <button class="primary" (click)="load()">Actualiser</button></div>
         <div class="table-wrap" *ngIf="rows.length; else empty">
@@ -58,55 +103,122 @@ type Section = 'dashboard'|'hebergements'|'reservations'|'factures'|'notificatio
       <footer>StayEasy · Prenez le temps de vous ressourcer.</footer>
     </main>
   </div>
-  <ng-template #loading><div class="loading">Connexion à StayEasy…</div></ng-template>`,
+  <ng-template #loadingOrNothing><div class="loading" *ngIf="!ready">Connexion à StayEasy…</div></ng-template>`,
 })
 export class AppComponent {
-  ready = false; section: Section = 'dashboard'; rows: any[] = []; error = '';
-  counts = { accommodations: 0, reservations: 0, invoices: 0, notifications: 0 };
+  notifOpen = false; notifs: AppNotification[] = []; notifState: 'loading'|'ok'|'down' = 'loading';
+  kindMeta = KIND_META;
+  authOpen = false;
+  authMode: AuthMode = 'login';
+  unread = 0; ready = false; section: Section = 'dashboard'; rows: any[] = []; error = '';
+  requiresLogin = false; dataRefreshKey = 0; searchQuery = '';
   menu: {id: Section; label: string; icon: string}[] = [
-    {id:'dashboard',label:'Tableau de bord',icon:'grid'},{id:'hebergements',label:'Hébergements',icon:'home'},
-    {id:'reservations',label:'Réservations',icon:'calendar'},{id:'factures',label:'Factures',icon:'receipt'},
-    {id:'notifications',label:'Notifications',icon:'bell'},{id:'colocation',label:'Colocation',icon:'users'},
-    {id:'maintenance',label:'Maintenance',icon:'wrench'}
+    {id:'dashboard',label:'Tableau de bord',icon:'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z'},
+    {id:'hebergements',label:'Hébergements',icon:'M3 11 12 4l9 7M5 10v10h14V10M10 20v-6h4v6'},
+    {id:'chambres',label:'Chambres',icon:'M2 12h20v8H2zM5 12V6h6v6m2 0V9h6v3'},
+    {id:'reservations',label:'Réservations',icon:'M7 3v2M17 3v2M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm4 9 2 2 4-4'},
+    {id:'factures',label:'Factures',icon:'M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6M9 12h6M9 16h3'},
+    {id:'jeu',label:'Roue des escapades',icon:'M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z'},
+    {id:'notifications',label:'Notifications',icon:'M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8Zm4.3 12a2 2 0 0 0 3.4 0'},
+    {id:'colocation',label:'Colocation',icon:'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7 0a2.5 2.5 0 1 0 0-5M3 20a6 6 0 0 1 12 0M16 14a5 5 0 0 1 5 6'},
+    {id:'maintenance',label:'Maintenance',icon:'M14.7 6.3a4 4 0 0 0-5.4 5.1L4 16.7V20h3.3l5.3-5.3a4 4 0 0 0 5.1-5.4l-2.4 2.4-2.4-.6-.6-2.4 2.4-2.4Z'}
   ];
-  constructor(public auth: AuthService, private api: ApiService) {}
-  /** Première lettre du nom, affichée dans la pastille de l'utilisateur (menu latéral). */
-  get initial(): string { return (this.auth.username || '?').charAt(0).toUpperCase(); }
-  async ngOnInit(): Promise<void> {
-    // Rubrique choisie dans l'URL (ex. http://localhost:4200/#maintenance ou #maintenance/suivi) : elle reste ouverte après un rechargement
-    // (au retour de Keycloak, l'adresse vaut un instant « #maintenance&state=...&code=... » : on coupe aussi sur « & »)
-    const fromUrl = window.location.hash.slice(1).split(/[/&]/)[0] as Section;
-    if (this.menu.some(x => x.id === fromUrl)) this.section = fromUrl;
-    try { await this.auth.init(); this.ready = true; await this.load(); }
-    catch (e) { this.error = 'Connexion impossible. Vérifiez que Keycloak est démarré sur le port 8180.'; this.ready = true; }
+  constructor(public auth: AuthService, private api: ApiService, private host: ElementRef<HTMLElement>) {}
+  showAuth(mode: AuthMode): void { this.authMode = mode; this.authOpen = true; this.requiresLogin = false; }
+  onAuthenticated(): void {
+    this.authOpen = false;
+    if (!this.canAccess(this.section)) this.section = 'dashboard';
+    this.dataRefreshKey++;
+    void this.load();
   }
+  kind(n: AppNotification) { return notificationKind(n); }
+  relative(iso: string) { return relativeTime(iso); }
+  /** Ouvre / ferme le panneau de la cloche ; les notifications ne sont chargées qu'à l'ouverture. */
+  async toggleNotif(): Promise<void> {
+    this.notifOpen = !this.notifOpen;
+    if (!this.notifOpen) return;
+    this.notifState = 'loading';
+    try {
+      await this.auth.refresh();
+      const list = await this.api.get<AppNotification[]>('/api/notifications');
+      const sorted = [...(list ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      this.notifs = sorted.slice(0, 6);
+      this.unread = sorted.filter(n => !n.readAt).length;
+      this.notifState = 'ok';
+    } catch { this.notifState = 'down'; }
+  }
+  async openNotif(n: AppNotification): Promise<void> {
+    if (!n.readAt) {
+      try {
+        const upd = await this.api.patch<AppNotification>(`/api/notifications/${n.id}/read`, {});
+        n.readAt = upd?.readAt ?? new Date().toISOString();
+        this.unread = Math.max(0, this.unread - 1);
+      } catch { /* on ouvre quand même la page */ }
+    }
+    this.notifOpen = false;
+    this.open('notifications');
+  }
+  @HostListener('document:click', ['$event'])
+  onDocClick(e: MouseEvent): void {
+    if (!this.notifOpen) return;
+    const wrap = this.host.nativeElement.querySelector('.notif-wrap');
+    if (wrap && !wrap.contains(e.target as Node)) this.notifOpen = false;
+  }
+  @HostListener('document:keydown.escape') onEsc(): void { this.notifOpen = false; }
+  @HostListener('document:keydown', ['$event'])
+  onSearchShortcut(event: KeyboardEvent): void {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      this.host.nativeElement.querySelector<HTMLInputElement>('.top-search input')?.focus();
+    }
+  }
+  search(): void {
+    if (!this.searchQuery.trim()) return;
+    this.open('hebergements');
+  }
+  async ngOnInit(): Promise<void> {
+    try { await this.auth.init(); this.ready = true; if (this.auth.authenticated) await this.load(); }
+    catch (e) { this.error = 'Connexion impossible. Vérifiez que l’API Gateway et le service User sont démarrés.'; this.ready = true; }
+  }
+  get visibleMenu() { return this.menu.filter(item => this.canAccess(item.id)); }
+  canAccess(section: Section): boolean { return canAccessSection(this.auth.roles, section); }
   get title(): string { return this.menu.find(x => x.id === this.section)?.label ?? 'StayEasy'; }
   get columns(): string[] { return this.rows.length ? Object.keys(this.rows[0]).slice(0,6) : []; }
   get keys(): string[] { return this.columns; }
   display(value: unknown): string { return value === null || value === undefined ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value); }
-  open(section: Section): void { this.section = section; history.replaceState(null, '', '#' + section); void this.load(); }
+  open(section: Section): void {
+    if (!this.canAccess(section)) {
+      this.error = 'Votre rôle ne permet pas d’accéder à cette rubrique.';
+      return;
+    }
+    this.error = '';
+    this.requiresLogin = false;
+    this.section = section;
+    if (section === 'reservations') {
+      this.error = '';
+      return;
+    }
+    void this.load();
+  }
   async load(): Promise<void> {
     this.error = ''; this.rows = [];
-    // La page Maintenance charge elle-même ses données (MaintenanceComponent)
-    if (this.section === 'maintenance') return;
-    const paths: Record<Section,string> = {
-      dashboard:'/api/accommodations', hebergements:'/api/accommodations',
-      reservations:'/api/reservations', factures:'/api/invoices',
-      notifications:'/api/notifications', colocation:'/api/v1/shared-stays',
+    if (this.section === 'notifications' || this.section === 'dashboard' || this.section === 'reservations') return;
+    if (this.section === 'hebergements' || this.section === 'chambres' || this.section === 'maintenance' || this.section === 'colocation') return;
+    const paths: Partial<Record<Section,string>> = {
+      factures:'/api/invoices', colocation:'/api/v1/shared-stays',
       maintenance:'/api/maintenances'
     };
+    const path = paths[this.section];
+    if (!path) return;
     try {
       await this.auth.refresh();
-      const result = await this.api.get<any>(paths[this.section]);
+      const result = await this.api.get<any>(path);
       this.rows = Array.isArray(result) ? result : (result ? [result] : []);
-      if (this.section === 'dashboard') {
-        this.counts.accommodations = this.rows.length;
-        const [r,i,n] = await Promise.all([
-          this.api.get<any[]>('/api/reservations'), this.api.get<any[]>('/api/invoices'),
-          this.api.get<any[]>('/api/notifications')
-        ]);
-        this.counts.reservations = r.length; this.counts.invoices = i.length; this.counts.notifications = n.length;
-      }
-    } catch (e) { this.error = 'Impossible de charger les données. Vérifiez la Gateway et les microservices.'; }
+    } catch (e: any) {
+      this.requiresLogin = e?.status === 401;
+      this.error = this.requiresLogin
+        ? 'Votre session est absente ou expirée. Connectez-vous pour charger les données.'
+        : 'Impossible de charger les données. Vérifiez la Gateway et les microservices.';
+    }
   }
 }

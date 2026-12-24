@@ -19,5 +19,22 @@ public class Room {
     private Integer capacity;
     private BigDecimal price;
     private String status = "DISPONIBLE";
-    private Long accommodationId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "accommodation_id", nullable = false)
+    private Accommodation accommodation;
+
+    public Long getAccommodationId() {
+        return accommodation != null ? accommodation.getId() : null;
+    }
+
+    public void setAccommodationId(Long accommodationId) {
+        if (accommodationId == null) {
+            this.accommodation = null;
+            return;
+        }
+        Accommodation accommodation = new Accommodation();
+        accommodation.setId(accommodationId);
+        this.accommodation = accommodation;
+    }
 }

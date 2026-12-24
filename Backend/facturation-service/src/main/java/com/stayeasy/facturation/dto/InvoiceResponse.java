@@ -13,6 +13,10 @@ public class InvoiceResponse {
     private String userId;
     private String ownerId;
     private String customerName;
+    private BigDecimal subtotalAmount;
+    private BigDecimal discountAmount;
+    private Integer discountPercent;
+    private String promoCode;
     private BigDecimal totalAmount;
     private String currency;
     private String paymentUrl;

@@ -2,57 +2,158 @@ package com.stayeasy.colocation.service;
 
 import com.stayeasy.colocation.dto.GroupVoteRequest;
 import com.stayeasy.colocation.dto.GroupVoteResponse;
+import com.stayeasy.colocation.dto.VoteResultsResponse;
+import com.stayeasy.colocation.dto.VoteBallotResponse;
 import com.stayeasy.colocation.entity.GroupVote;
+import com.stayeasy.colocation.entity.SharedStay;
+import com.stayeasy.colocation.entity.VoteBallot;
+import com.stayeasy.colocation.exception.BadRequestException;
+import com.stayeasy.colocation.exception.ConflictException;
+import com.stayeasy.colocation.exception.ForbiddenException;
 import com.stayeasy.colocation.exception.ResourceNotFoundException;
 import com.stayeasy.colocation.mapper.GroupVoteMapper;
 import com.stayeasy.colocation.repository.GroupVoteRepository;
-import org.springframework.data.domain.Example;
-import org.springframework.data.domain.ExampleMatcher;
+import com.stayeasy.colocation.repository.VoteBallotRepository;
 import org.springframework.stereotype.Service;
-
+import org.springframework.transaction.annotation.Transactional;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class GroupVoteService {
-
     private final GroupVoteRepository repository;
+    private final VoteBallotRepository ballots;
     private final GroupVoteMapper mapper;
+    private final SharedStayService stays;
+    private final CurrentUserService currentUser;
 
-    public GroupVoteService(GroupVoteRepository repository, GroupVoteMapper mapper) {
+    public GroupVoteService(GroupVoteRepository repository, VoteBallotRepository ballots,
+                            GroupVoteMapper mapper, SharedStayService stays, CurrentUserService currentUser) {
         this.repository = repository;
+        this.ballots = ballots;
         this.mapper = mapper;
+        this.stays = stays;
+        this.currentUser = currentUser;
     }
 
     public List<GroupVoteResponse> findAll(Long sharedStayId) {
-        GroupVote probe = new GroupVote();
-        probe.setSharedStayId(sharedStayId);
-        ExampleMatcher matcher = ExampleMatcher.matching().withIgnorePaths("id", "title", "deadline", "status", "options");
-        return repository.findAll(Example.of(probe, matcher)).stream().map(mapper::toResponse).toList();
+        if (sharedStayId == null) throw new BadRequestException("sharedStayId est obligatoire");
+        stays.requireMemberOrOrganizer(stays.requireStay(sharedStayId));
+        return repository.findBySharedStayIdOrderByDeadlineAsc(sharedStayId).stream().map(mapper::toResponse).toList();
     }
 
     public GroupVoteResponse findById(Long id) {
-        return mapper.toResponse(getEntity(id));
+        GroupVote vote = getEntity(id);
+        stays.requireMemberOrOrganizer(stays.requireStay(vote.getSharedStayId()));
+        return mapper.toResponse(vote);
     }
 
-    public GroupVote getEntity(Long id) {
-        return repository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("GroupVote introuvable : " + id));
-    }
-
+    @Transactional
     public GroupVoteResponse create(GroupVoteRequest request) {
-        GroupVote entity = mapper.toEntity(request);
-        entity.setId(null);
-        return mapper.toResponse(repository.save(entity));
+        SharedStay stay = stays.requireStay(request.getSharedStayId());
+        stays.requireOrganizer(stay);
+        stays.requirePlanningOpen(stay);
+        validateVote(request, stay);
+        GroupVote vote = mapper.toEntity(request);
+        vote.setId(null);
+        vote.setStatus("OPEN");
+        return mapper.toResponse(repository.save(vote));
     }
 
+    @Transactional
     public GroupVoteResponse update(Long id, GroupVoteRequest request) {
-        GroupVote entity = getEntity(id);
-        mapper.updateEntity(entity, request);
-        return mapper.toResponse(repository.save(entity));
+        GroupVote vote = getEntity(id);
+        stays.requireOrganizer(stays.requireStay(vote.getSharedStayId()));
+        ensureOpen(vote);
+        if (!vote.getSharedStayId().equals(request.getSharedStayId())) throw new BadRequestException("Un vote ne peut pas être déplacé vers un autre séjour");
+        SharedStay stay = stays.requireStay(vote.getSharedStayId());
+        stays.requirePlanningOpen(stay);
+        validateVote(request, stay);
+        mapper.updateEntity(vote, request);
+        return mapper.toResponse(repository.save(vote));
     }
 
+    @Transactional
+    public void setStatus(Long id, String status) {
+        GroupVote vote = getEntity(id);
+        stays.requireOrganizer(stays.requireStay(vote.getSharedStayId()));
+        ensureOpen(vote);
+        if (!"CLOSED".equals(status) && !"CANCELLED".equals(status)) throw new BadRequestException("Statut de vote invalide");
+        vote.setStatus(status);
+        repository.save(vote);
+    }
+
+    @Transactional
     public void delete(Long id) {
-        getEntity(id);
-        repository.deleteById(id);
+        setStatus(id, "CANCELLED");
+    }
+
+    @Transactional
+    public VoteBallotResponse cast(Long id, String option) {
+        currentUser.requireAnyRole("VOYAGEUR_ETUDIANT");
+        GroupVote vote = getEntity(id);
+        SharedStay stay = stays.requireStay(vote.getSharedStayId());
+        stays.requireMemberOrOrganizer(stay);
+        stays.requirePlanningOpen(stay);
+        if ("CANCELLED".equals(vote.getStatus())) throw new ConflictException("Les résultats d'un vote annulé ne sont pas disponibles");
+        if (!"ACCEPTED".equals(stays.requireMembershipStatus(stay.getId(), currentUser.id()))) {
+            throw new ForbiddenException("Seuls les membres acceptés peuvent voter");
+        }
+        ensureOpen(vote);
+        if (!vote.getDeadline().isAfter(LocalDateTime.now())) throw new ConflictException("La période de vote est terminée");
+        String normalized = option == null ? "" : option.trim();
+        if (!mapper.toResponse(vote).getOptions().contains(normalized)) throw new BadRequestException("Cette option n'existe pas dans le vote");
+        VoteBallot ballot = ballots.findByVoteIdAndUserId(id, currentUser.id()).orElseGet(VoteBallot::new);
+        ballot.setVoteId(id);
+        ballot.setUserId(currentUser.id());
+        ballot.setOptionLabel(normalized);
+        ballot.setCastAt(LocalDateTime.now());
+        VoteBallot saved = ballots.save(ballot);
+        VoteBallotResponse response = new VoteBallotResponse();
+        response.setVoteId(id); response.setOption(saved.getOptionLabel()); response.setCastAt(saved.getCastAt());
+        return response;
+    }
+
+    public VoteResultsResponse results(Long id) {
+        GroupVote vote = getEntity(id);
+        SharedStay stay = stays.requireStay(vote.getSharedStayId());
+        stays.requireMemberOrOrganizer(stay);
+        if ("OPEN".equals(vote.getStatus()) && (vote.getDeadline() == null || vote.getDeadline().isAfter(LocalDateTime.now()))) {
+            throw new ConflictException("Les résultats seront disponibles à la clôture du vote");
+        }
+        Map<String, Long> counts = new LinkedHashMap<>();
+        mapper.toResponse(vote).getOptions().forEach(option -> counts.put(option, 0L));
+        List<VoteBallot> submitted = ballots.findByVoteId(id);
+        submitted.forEach(ballot -> counts.computeIfPresent(ballot.getOptionLabel(), (key, value) -> value + 1));
+        VoteResultsResponse response = new VoteResultsResponse();
+        response.setVoteId(id);
+        response.setTotalBallots(submitted.size());
+        response.setResults(counts);
+        return response;
+    }
+
+    private GroupVote getEntity(Long id) {
+        return repository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Vote introuvable : " + id));
+    }
+
+    private void ensureOpen(GroupVote vote) {
+        if (!"OPEN".equals(vote.getStatus()) || vote.getDeadline() == null || !vote.getDeadline().isAfter(LocalDateTime.now())) {
+            throw new ConflictException("Ce vote n'est plus ouvert");
+        }
+    }
+
+    private void validateVote(GroupVoteRequest request, SharedStay stay) {
+        if (request.getTitle() == null || request.getTitle().isBlank()) throw new BadRequestException("Le titre du vote est obligatoire");
+        if (request.getDeadline() == null || !request.getDeadline().isAfter(LocalDateTime.now())) throw new BadRequestException("La clôture du vote doit être dans le futur");
+        if (request.getOptions() == null || request.getOptions().size() < 2) throw new BadRequestException("Un vote doit proposer au moins deux options");
+        List<String> options = request.getOptions().stream().map(String::trim).toList();
+        if (options.stream().anyMatch(option -> option.isBlank() || option.contains("\n") || option.contains("\r")) || options.stream().distinct().count() != options.size()) {
+            throw new BadRequestException("Les options doivent être non vides et uniques");
+        }
+        if (stay.getEndDate() != null && request.getDeadline().toLocalDate().isAfter(stay.getEndDate())) {
+            throw new BadRequestException("La clôture du vote ne peut pas dépasser la fin du séjour");
+        }
     }
 }

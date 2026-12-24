@@ -18,6 +18,6 @@ public class GroupVote {
     private String title;
     private LocalDateTime deadline;
     private String status = "OPEN";
-    @Column(length = 1000)
+    @Column(length = 3000)
     private String options;
 }
