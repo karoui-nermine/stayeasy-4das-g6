@@ -11,4 +11,7 @@ public class JoinRequestResponse {
     private String status;
     private LocalDateTime requestedAt;
     private LocalDateTime decidedAt;
+    private String firstName;
+    private String lastName;
+    private String displayName;
 }

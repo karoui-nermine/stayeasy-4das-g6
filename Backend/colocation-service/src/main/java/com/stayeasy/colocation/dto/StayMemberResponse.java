@@ -12,4 +12,7 @@ public class StayMemberResponse {
     private String role;
     private String membershipStatus;
     private LocalDate joinDate;
+    private String firstName;
+    private String lastName;
+    private String displayName;
 }

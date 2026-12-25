@@ -15,4 +15,6 @@ public interface StayMemberRepository extends JpaRepository<StayMember, Long> {
     java.util.Optional<StayMember> findBySharedStayIdAndUserId(Long sharedStayId, String userId);
 
     long countBySharedStayIdAndMembershipStatus(Long sharedStayId, String membershipStatus);
+
+    List<StayMember> findByUserIdAndMembershipStatus(String userId, String membershipStatus);
 }
