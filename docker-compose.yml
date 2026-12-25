@@ -56,7 +56,15 @@ services:
   colocation-service:
     build: ./backend/colocation-service
     ports: ["8084:8084"]
-    environment: { DB_URL: "jdbc:mysql://mysql:3306/colocation_db?allowPublicKeyRetrieval=true&useSSL=false", DB_USER: root, DB_PASSWORD: root, EUREKA_URL: "http://eureka:8761/eureka", RABBIT_HOST: rabbitmq, KEYCLOAK_JWK: "http://keycloak:8080/realms/stayeasy/protocol/openid-connect/certs" }
+    environment:
+      DB_URL: "jdbc:mysql://mysql:3306/colocation_db?allowPublicKeyRetrieval=true&useSSL=false"
+      DB_USER: root
+      DB_PASSWORD: root
+      EUREKA_URL: "http://eureka:8761/eureka"
+      RABBIT_HOST: rabbitmq
+      KEYCLOAK_JWK: "http://keycloak:8080/realms/stayeasy/protocol/openid-connect/certs"
+      USER_SERVICE_URL: "http://user-service:8087"
+      INTERNAL_API_TOKEN: "${INTERNAL_API_TOKEN:-stayeasy-internal-development-token-change-me}"
     depends_on:
       mysql: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
@@ -81,7 +89,7 @@ services:
   user-service:
     build: ./backend/user-service
     ports: ["8087:8087"]
-    environment: { DB_URL: "postgresql://stayeasy:stayeasy@postgres:5432/user_db", RABBIT_URL: "amqp://guest:guest@rabbitmq:5672", EUREKA_HOST: eureka, EUREKA_INSTANCE_HOST: user-service }
+    environment: { DB_URL: "postgresql://stayeasy:stayeasy@postgres:5432/user_db", RABBIT_URL: "amqp://guest:guest@rabbitmq:5672", EUREKA_HOST: eureka, EUREKA_INSTANCE_HOST: user-service, INTERNAL_API_TOKEN: "${INTERNAL_API_TOKEN:-stayeasy-internal-development-token-change-me}" }
     depends_on:
       postgres: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
