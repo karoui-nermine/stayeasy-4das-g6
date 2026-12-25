@@ -106,6 +106,7 @@ public class ActivityService {
 
     @Transactional
     public void cancelRegistration(Long id) {
+        currentUser.requireAnyRole("VOYAGEUR_ETUDIANT");
         Activity activity = getEntity(id);
         if (!activity.getActivityDate().isAfter(LocalDateTime.now())) throw new ConflictException("Une inscription ne peut plus être annulée après le début de l'activité");
         ActivityParticipant participant = participants.findByActivityIdAndUserId(id, currentUser.id())

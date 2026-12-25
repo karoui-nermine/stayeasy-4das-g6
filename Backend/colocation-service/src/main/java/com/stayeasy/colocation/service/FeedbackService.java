@@ -38,7 +38,11 @@ public class FeedbackService {
 
     public FeedbackResponse findById(Long id) {
         Feedback feedback = getEntity(id);
-        if (!feedback.getUserId().equals(currentUser.id())) stays.requireMemberOrOrganizer(stays.requireStay(feedback.getSharedStayId()));
+        if (feedback.getUserId().equals(currentUser.id())) {
+            currentUser.requireAnyRole("VOYAGEUR_ETUDIANT");
+        } else {
+            stays.requireMemberOrOrganizer(stays.requireStay(feedback.getSharedStayId()));
+        }
         return mapper.toResponse(feedback);
     }
 
@@ -59,6 +63,7 @@ public class FeedbackService {
 
     @Transactional
     public FeedbackResponse update(Long id, FeedbackRequest request) {
+        currentUser.requireAnyRole("VOYAGEUR_ETUDIANT");
         Feedback feedback = getEntity(id);
         requireAuthor(feedback);
         if (!feedback.getSharedStayId().equals(request.getSharedStayId())) throw new BadRequestException("Un avis ne peut pas être déplacé vers un autre séjour");
@@ -70,6 +75,7 @@ public class FeedbackService {
 
     @Transactional
     public void delete(Long id) {
+        currentUser.requireAnyRole("VOYAGEUR_ETUDIANT");
         Feedback feedback = getEntity(id);
         requireAuthor(feedback);
         repository.delete(feedback);
