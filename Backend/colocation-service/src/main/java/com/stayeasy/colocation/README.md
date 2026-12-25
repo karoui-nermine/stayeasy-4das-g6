@@ -142,7 +142,15 @@ Les endpoints principaux du microservice Colocation comprennent :
 | GET / POST / PUT / DELETE | `/api/v1/feedback` | Gérer les avis |
 | POST | `/api/v1/matching/calculate` | Calculer un score de compatibilité |
 
-Toutes les routes métier requièrent un jeton Keycloak. Les identifiants utilisateur sont lus dans le jeton et ne sont pas acceptés dans les corps de requête.
+Toutes les routes métier requièrent le JWT émis par le service User. Les identifiants utilisateur sont lus dans le jeton et ne sont pas acceptés dans les corps de requête.
+
+### Rôles et autorisations
+
+- `VOYAGEUR_ETUDIANT` peut consulter les séjours, demander à rejoindre un groupe et participer aux activités, votes et avis.
+- `PROPRIETAIRE` peut consulter les séjours et créer ou gérer les séjours dont il est l’organisateur. Lorsqu’il crée un séjour, l’hébergement doit lui appartenir.
+- `EQUIPE_TECHNIQUE` n’a pas accès aux fonctions Colocation; ce rôle est destiné au service Maintenance.
+
+Le service User reste responsable des comptes et de l’attribution des rôles. Colocation lit les rôles du JWT et applique les autorisations côté serveur; l’interface masque aussi les actions indisponibles selon le rôle.
 
 ## 7. Vérification du service
 

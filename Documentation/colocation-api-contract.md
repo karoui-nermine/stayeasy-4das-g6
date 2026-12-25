@@ -22,8 +22,9 @@ Never accept `creatorId`, `userId`, or voter/reviewer IDs from request bodies. D
 
 | Method and path | Access | Behavior |
 |---|---|---|
-| `GET /api/v1/shared-stays` | Authenticated traveler | List open stays; supports `experienceType`, `dateFrom`, `dateTo`, `page`, and `size`. |
+| `GET /api/v1/shared-stays` | Authenticated traveler or owner | List upcoming open stays organized by other users; supports `experienceType`, `dateFrom`, `dateTo`, `page`, and `size`. |
 | `GET /api/v1/shared-stays/mine` | Stay creator | List the current user's stays, including closed and completed stays. |
+| `GET /api/v1/shared-stays/participating` | Traveler | List stays where the current user has an accepted membership, excluding stays they organize. |
 | `POST /api/v1/shared-stays` | Authenticated traveler, or owner for an owned accommodation | Create a stay; organizer is set from the token. Returns `201`. |
 | `GET /api/v1/shared-stays/{stayId}` | Authenticated user | Get stay details. |
 | `PUT /api/v1/shared-stays/{stayId}` | Organizer | Edit the stay while it is `OPEN` and before its start date. |
@@ -33,6 +34,7 @@ Never accept `creatorId`, `userId`, or voter/reviewer IDs from request bodies. D
 | `GET /api/v1/shared-stays/{stayId}/join-requests?status=PENDING` | Organizer | Review requests for the organizer's stay. |
 | `PATCH /api/v1/join-requests/{requestId}` | Organizer of the request's stay | Approve or reject a pending request. |
 | `DELETE /api/v1/join-requests/{requestId}` | Request author | Cancel their pending request. A cancelled request can be resubmitted; a rejected one cannot in v1. |
+| `GET /api/v1/join-requests/mine` | Traveler | List the current user's pending requests so the UI can restore their state after refresh. |
 | `DELETE /api/v1/shared-stays/{stayId}/membership` | Accepted member | Leave the group. Organizer cannot leave; they must close or cancel the stay. |
 
 The existing immediate `POST /shared-stays/{id}/join` behavior is replaced by the request-and-approval flow so a caller cannot bypass organizer approval.
@@ -117,7 +119,7 @@ Options are structured `{ "id", "label" }` values, not a comma-separated string.
 }
 ```
 
-The scoring weights must be documented and deterministic. V1 uses experience type and budget; it must not imply that it analyzes preferences that the request does not provide.
+The scoring weights are deterministic and use only supplied criteria. When both are supplied, experience match contributes 60 points and budget contributes up to 40 points. Budget fit is proportional to the shared nightly accommodation price divided by the group's maximum capacity, capped at 100%. If only one criterion is supplied, its score is normalized to 0–100 so an omitted criterion does not count as a mismatch. A request with neither preferences nor budget returns `400`.
 
 ## Feedback
 
@@ -132,7 +134,7 @@ Rating is an integer from 1 to 5. Comment is optional and length-limited. A user
 
 ## Shared response and error rules
 
-Stay listing responses wrap `items` with `page`, `size`, `totalElements`, and `totalPages`. Stay items include `id`, `title`, `description`, `startDate`, `endDate`, `maxParticipants`, `currentParticipants`, `experienceType`, `status`, `accommodationId`, and `creatorId`. Member responses include role and membership status; pending join requests are returned separately and never counted as participants.
+Stay listing responses wrap `items` with `page`, `size`, `totalElements`, and `totalPages`. Stay items include `id`, `title`, `description`, `startDate`, `endDate`, `maxParticipants`, `currentParticipants`, `experienceType`, `status`, `accommodationId`, and `creatorId`. Member and pending-request responses include `firstName`, `lastName`, and `displayName` when User service can resolve the profile; `displayName` falls back to the user ID if profile lookup is unavailable. Member responses include role and membership status; pending join requests are returned separately and never counted as participants.
 
 Use consistent HTTP results: `200` read/update, `201` create, `204` delete, `400` invalid input, `401` missing/invalid token, `403` wrong role or not allowed for this resource, `404` missing resource, `409` state/capacity/duplicate conflict, `502` invalid downstream response, and `503` unavailable dependency. Error body follows the existing `{ timestamp, status, error, message }` shape.
 
