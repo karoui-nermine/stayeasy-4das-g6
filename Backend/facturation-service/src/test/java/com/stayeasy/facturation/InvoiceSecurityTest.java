@@ -24,6 +24,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
@@ -114,6 +117,19 @@ class InvoiceSecurityTest {
                 .andExpect(jsonPath("$.invoices.length()").value(2));
         mvc.perform(request(HttpMethod.GET, "/api/invoices/stats/dashboard").header("Authorization", "Bearer " + owner()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totals.invoiceCount").value(3));
+    }
+
+    /** Le tableau de bord du site compte les éléments du tableau reçu sans « page » ; l'écran des factures demande des pages. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void theListIsAnArrayWithoutPageAndAPageWithIt() throws Exception {
+        List<Invoice> two = List.of(invoice(1L, "A", "a@test.tn"), invoice(4L, "A", "a@test.tn"));
+        when(repository.findAll(any(Specification.class), any(Pageable.class)))
+                .thenAnswer(i -> new PageImpl<>(two, i.getArgument(1), 2));
+        mvc.perform(request(HttpMethod.GET, "/api/invoices").header("Authorization", "Bearer " + guest("A")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2)).andExpect(jsonPath("$[1].id").value(4));
+        mvc.perform(request(HttpMethod.GET, "/api/invoices").param("page", "0").header("Authorization", "Bearer " + guest("A")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2)).andExpect(jsonPath("$.content.length()").value(2));
     }
 
     @Test

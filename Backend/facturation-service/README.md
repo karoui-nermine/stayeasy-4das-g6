@@ -126,7 +126,8 @@ Tous les endpoints sont accessibles directement sur `http://localhost:8085` **ou
 
 - **Lister les factures** (filtres optionnels `?userId=...&ownerId=...&status=ISSUED`) :
 ```bash
-curl http://localhost:9000/api/invoices
+curl http://localhost:9000/api/invoices                 # tableau simple
+curl "http://localhost:9000/api/invoices?page=0&size=10"  # avec pagination
 ```
 
 - **Créer une facture manuellement avec ses lignes** :

@@ -193,6 +193,18 @@ public class InvoiceService {
                 result.getTotalElements(), result.getTotalPages());
     }
 
+    /** Toutes les factures visibles, sans pagination. */
+    public List<InvoiceResponse> findAll(InvoiceStatus status, String ownerId, String userId) {
+        List<InvoiceResponse> invoices = new ArrayList<>();
+        PageResponse<InvoiceResponse> result;
+        int page = 0;
+        do {
+            result = findAll(status, ownerId, userId, null, null, null, null, page++, MAX_PAGE_SIZE, "id,desc");
+            invoices.addAll(result.getContent());
+        } while (page < result.getTotalPages());
+        return invoices;
+    }
+
     public InvoiceStatsResponse getStats(String ownerId, LocalDateTime from, LocalDateTime to) {
         String effectiveOwnerId = ownerId;
         if (identityProvider.isSecurityEnabled()) {

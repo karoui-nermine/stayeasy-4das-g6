@@ -45,7 +45,17 @@ public class InvoiceController {
         this.dashboardService = dashboardService;
     }
 
-    @GetMapping
+    /** Sans « page » : un simple tableau, comme les autres services ; le tableau de bord du site compte ses éléments. */
+    @GetMapping(params = "!page")
+    @Operation(summary = "Lister toutes les factures visibles par l'utilisateur connecté")
+    public List<InvoiceResponse> list(
+            @RequestParam(required = false) InvoiceStatus status,
+            @RequestParam(required = false) String ownerId,
+            @RequestParam(required = false) String userId) {
+        return service.findAll(status, ownerId, userId);
+    }
+
+    @GetMapping(params = "page")
     @Operation(summary = "Rechercher et lister les factures avec filtres et pagination")
     public PageResponse<InvoiceResponse> all(
             @RequestParam(required = false) InvoiceStatus status,

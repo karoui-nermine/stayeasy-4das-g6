@@ -235,6 +235,7 @@ export class InvoicesComponent implements OnInit {
       }
       const payment = await this.api.payOnline(invoice.id);
       localStorage.setItem(LAST_PAYMENT, payment.paymentId);
+      invoice.gatewayPaymentRef = payment.paymentId; // paiement simulé : la page n'est pas rechargée, un second clic vérifie
       window.location.assign(payment.checkoutUrl);
       return 'Ouverture de la page de paiement Mollie…';
     });
