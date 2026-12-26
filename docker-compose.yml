@@ -64,7 +64,29 @@ services:
   facturation-service:
     build: ./backend/facturation-service
     ports: ["8085:8085"]
-    environment: { DB_URL: "jdbc:postgresql://postgres:5432/facturation_db", EUREKA_URL: "http://eureka:8761/eureka", RABBIT_HOST: rabbitmq }
+    environment:
+      TZ: "Europe/Paris"
+      DB_URL: "jdbc:postgresql://postgres:5432/facturation_db"
+      KEYCLOAK_JWK: "http://keycloak:8080/realms/stayeasy/protocol/openid-connect/certs"
+      EUREKA_URL: "http://eureka:8761/eureka"
+      RABBIT_HOST: rabbitmq
+      MOLLIE_API_KEY: "${MOLLIE_API_KEY:-}"
+      MOLLIE_BASE_URL: "${MOLLIE_BASE_URL:-https://api.mollie.com/v2}"
+      MOLLIE_WEBHOOK_URL: "${MOLLIE_WEBHOOK_URL:-}"
+      MOLLIE_REDIRECT_URL: "${MOLLIE_REDIRECT_URL:-http://localhost:3000/payment-return}"
+      MOLLIE_CURRENCY: "${MOLLIE_CURRENCY:-EUR}"
+      PAYMENT_MOCK: "${PAYMENT_MOCK:-true}"
+      PAYMENT_DELAY: "${PAYMENT_DELAY:-2m}"
+      OVERDUE_CHECK_INTERVAL: "${OVERDUE_CHECK_INTERVAL:-PT1M}"
+      MAIL_HOST: "${MAIL_HOST:-smtp.gmail.com}"
+      MAIL_PORT: "${MAIL_PORT:-587}"
+      MAIL_USERNAME: "${MAIL_USERNAME:-}"
+      MAIL_PASSWORD: "${MAIL_PASSWORD:-}"
+      MAIL_FROM: "${MAIL_FROM:-}"
+      MAIL_SMTP_AUTH: "${MAIL_SMTP_AUTH:-true}"
+      MAIL_SMTP_STARTTLS: "${MAIL_SMTP_STARTTLS:-true}"
+      APP_MAIL_ENABLED: "${APP_MAIL_ENABLED:-false}"
+      APP_MAIL_TEST_RECIPIENT: "${APP_MAIL_TEST_RECIPIENT:-}"
     depends_on:
       postgres: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
@@ -92,6 +114,10 @@ services:
     environment: { EUREKA_URL: "http://eureka:8761/eureka" }
     depends_on:
       eureka: { condition: service_started }
+  mailhog:
+    image: mailhog/mailhog:latest
+    profiles: ["mailhog"]
+    ports: ["1025:1025", "8025:8025"]
   frontend:
     build: ./frontend
     ports: ["3000:80"]
