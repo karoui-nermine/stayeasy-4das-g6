@@ -1,0 +1,115 @@
+<div class="filters">
+  <div class="context"><b>{{guest ? 'Tes réservations et tes factures' : visitor ? visitorName : 'Tous les visiteurs'}}</b><span>{{periodText}}</span></div>
+  @if (!guest) {
+    <label>Visiteur<select name="visitor" [ngModel]="visitor" (ngModelChange)="select($event)">
+      <option value="">Tous les visiteurs</option>
+      @for (o of options; track o.key) { <option [value]="o.key">{{o.name}}</option> }
+    </select></label>
+  }
+  <label>Période<select name="period" [(ngModel)]="period" (ngModelChange)="load()">
+    <option value="all">Tout</option><option value="month">Ce mois</option><option value="30d">30 derniers jours</option><option value="year">Cette année</option>
+  </select></label>
+  <button type="button" class="btn" [disabled]="loading" (click)="load()">Actualiser</button>
+  @if ((visitor && !guest) || period !== 'all') { <button type="button" class="btn" (click)="reset()">Effacer les filtres</button> }
+</div>
+
+@if (error) { <div class="error" role="alert"><b>Statistiques indisponibles</b><span>{{error}}</span></div> }
+@if (loading && !data) { <div class="skeleton" role="status" aria-label="Calcul des statistiques"><i></i><i></i><i></i><i></i><i></i><i class="big"></i><i class="big two"></i></div> }
+
+@if (data; as d) {
+  <div class="board" [class.dim]="loading" [attr.aria-busy]="loading">
+    <div class="tiles">
+      <article class="hero"><span>Facturé net</span><strong>{{number(d.totals.billed)}} <small>TND</small></strong><em>Sans les factures annulées</em></article>
+      <article><span>Encaissé</span><strong>{{number(d.totals.paid)}} <small>TND</small></strong><em>Factures payées</em></article>
+      <article><span>Impayé</span><strong>{{number(d.totals.unpaid)}} <small>TND</small></strong><em>Factures émises, en attente</em></article>
+      <article><span>Factures</span><strong>{{d.totals.invoiceCount}}</strong><em>{{d.totals.reservationCount}} réservation(s) facturée(s)</em></article>
+      <article><span>Taux de paiement</span><strong>{{d.totals.paymentRate === null ? '—' : d.totals.paymentRate + ' %'}}</strong>
+        <div class="meter"><i [style.width.%]="d.totals.paymentRate ?? 0"></i></div><em>Encaissé ÷ facturé net</em></article>
+    </div>
+
+    @if (!d.totals.invoiceCount) { <div class="empty"><b>Aucune facture ici</b><span>{{guest ? 'Tes factures apparaîtront après ta première réservation facturée.' : 'Change le visiteur ou la période pour voir des chiffres.'}}</span></div> }
+    @else {
+      <div class="charts">
+        <section class="chart">
+          <h3>Répartition par statut</h3><p>En pourcentage du nombre de factures</p>
+          <div class="ring">
+            <svg viewBox="0 0 180 180" role="group" aria-label="Répartition des factures par statut">
+              <g transform="rotate(-90 90 90)">
+                @for (s of segments; track s.status) {
+                  <circle cx="90" cy="90" [attr.r]="radius" [attr.class]="'seg ' + s.status + (active && active !== s.status ? ' off' : '') + (active === s.status ? ' on' : '')" [attr.stroke-dasharray]="s.dash" [attr.stroke-dashoffset]="s.offset"
+                    tabindex="0" role="img" [attr.aria-label]="label(s.status)"
+                    (mousemove)="showStatus($event, s.status)" (mouseleave)="hide()" (focus)="showStatus($event, s.status)" (blur)="hide()"></circle>
+                }
+              </g>
+              <text x="90" y="92" class="total">{{d.totals.invoiceCount}}</text><text x="90" y="110" class="unit">facture(s)</text>
+            </svg>
+            <ul class="legend">
+              @for (s of d.byStatus; track s.status) {
+                <li [class.on]="active === s.status" (mouseenter)="active=s.status" (mouseleave)="active=null"><i [class]="'key ' + s.status"></i><span>{{label(s.status)}}<small>{{s.count}} facture(s) · {{money(s.amount)}}</small></span><b>{{s.percent}} %</b></li>
+              }
+            </ul>
+          </div>
+        </section>
+
+        <section class="chart wide">
+          <div class="head"><div><h3>{{daily ? 'Évolution par jour' : 'Évolution par mois'}}</h3><p>En TND, selon la date de création de la facture</p></div>
+            <div class="keys"><span><i class="key billed"></i>Facturé</span><span><i class="key paid"></i>Encaissé</span></div></div>
+          <div class="graph"><div class="axis">@for (t of ticks; track t.value) { <span [style.bottom.%]="t.position">{{axis(t.value)}}</span> }</div>
+          <div class="scroll"><div class="plot" [class.daily]="daily" [class.few]="periods.length < 5" [style.min-width.px]="periods.length * (daily ? 13 : 36)">
+            @for (t of ticks; track t.value) { <div class="line" [style.bottom.%]="t.position"></div> }
+            <div class="cols">
+              @for (p of periods; track p.start; let n = $index) {
+                <div class="col" tabindex="0" role="img" [attr.aria-label]="periodLabel(p.start, true) + ' : facturé ' + money(p.billed) + ', encaissé ' + money(p.paid)"
+                  (mousemove)="showPeriod($event, p)" (mouseleave)="tip=null" (focus)="showPeriod($event, p)" (blur)="tip=null">
+                  <i class="billed" [style.height.%]="height(p.billed)">@if (labelled(p.billed)) { <b>{{number(p.billed, 0)}}</b> }</i>
+                  <i class="paid" [style.height.%]="height(p.paid)">@if (!daily && p.paid) { <b>{{number(p.paid, 0)}}</b> }</i>
+                  @if (showDate(n)) { <span>{{periodLabel(p.start)}}</span> }
+                </div>
+              }
+            </div>
+          </div></div></div>
+          <details><summary>Voir les données</summary><div class="table-wrap"><table>
+            <thead><tr><th>{{daily ? 'Jour' : 'Mois'}}</th><th class="num">Factures</th><th class="num">Facturé</th><th class="num">Encaissé</th></tr></thead>
+            <tbody>@for (p of periods; track p.start) { <tr><td>{{periodLabel(p.start, true)}}</td><td class="num">{{p.count}}</td><td class="num">{{money(p.billed)}}</td><td class="num">{{money(p.paid)}}</td></tr> }</tbody>
+          </table></div></details>
+        </section>
+      </div>
+
+      @if (!visitor) {
+        <section class="chart">
+          <h3>Montant facturé par visiteur</h3><p>En TND, sans les factures annulées</p>
+          @for (b of bars; track $index) {
+            <div class="hbar" tabindex="0" role="img" [attr.aria-label]="b.name + ' : ' + money(b.value)"
+              (mousemove)="show($event, b.name, [{label:'Facturé', value:money(b.value)}])" (mouseleave)="tip=null" (focus)="show($event, b.name, [{label:'Facturé', value:money(b.value)}])" (blur)="tip=null">
+              <span [title]="b.name">{{b.name}}</span><div><i [style.width.%]="b.width"></i></div><b>{{number(b.value)}}</b></div>
+          } @empty { <p>Aucun montant facturé : les factures sont toutes annulées.</p> }
+        </section>
+
+        <section class="chart">
+          <h3>Résumé par visiteur</h3><p>Clique sur un visiteur pour voir ses réservations facturées</p>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Visiteur</th><th class="num">Réservations</th><th class="num">Factures</th><th class="num">Facturé</th><th class="num">Payé</th><th class="num">Impayé</th><th class="num">Annulé</th></tr></thead>
+            <tbody>@for (v of d.visitors; track v.key) {
+              <tr class="pick" (click)="select(v.key)"><td><button type="button" class="name"><i aria-hidden="true">{{initials(v.name)}}</i>{{v.name}}</button></td><td class="num">{{v.reservationCount}}</td><td class="num">{{v.invoiceCount}}</td>
+                <td class="num">{{number(v.billed)}}</td><td class="num">{{number(v.paid)}}</td><td class="num">{{number(v.unpaid)}}</td><td class="num">{{number(v.cancelled)}}</td></tr>
+            }</tbody></table></div>
+        </section>
+      } @else {
+        <section class="chart">
+          <h3>{{guest ? 'Mes factures' : 'Factures de ' + visitorName}}</h3><p>{{d.totals.reservationCount}} réservation(s) facturée(s)</p>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Réservation</th><th>Facture</th><th>Créée le</th><th class="num">Total</th><th>Statut</th><th></th></tr></thead>
+            <tbody>@for (i of d.invoices; track i.id) {
+              <tr><td>{{i.reservationId ? 'N° ' + i.reservationId : 'Sans réservation'}}</td><td><b>{{i.invoiceNumber}}</b></td><td>{{date(i.createdAt)}}</td><td class="num">{{money(i.totalAmount)}}</td>
+                <td><i [class]="'key ' + i.status"></i>{{statusOne(i.status)}}</td><td><button type="button" class="btn" (click)="openInvoice.emit(i.id)">Ouvrir</button></td></tr>
+            }</tbody></table></div>
+        </section>
+      }
+    }
+  </div>
+}
+
+@if (tip; as t) {
+  <div class="tip" role="tooltip" [style.left.px]="t.x" [style.top.px]="t.y"><b>{{t.title}}</b>
+    @for (r of t.rows; track r.label) { <div>@if (r.color) { <i [class]="'key ' + r.color"></i> }<span>{{r.label}}</span><strong>{{r.value}}</strong></div> }</div>
+}

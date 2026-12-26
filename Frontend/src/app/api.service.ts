@@ -2,9 +2,12 @@ import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 
+/** Adresse de la Gateway. */
+export const API_BASE = 'http://localhost:9000';
+
 @Injectable({ providedIn: 'root' })
 export class ApiService {
-  private readonly base = 'http://localhost:8080';
+  private readonly base = API_BASE;
   constructor(private http: HttpClient) {}
   get<T = any>(path: string): Promise<T> { return firstValueFrom(this.http.get<T>(this.base + path)); }
   post<T = any>(path: string, body: unknown): Promise<T> { return firstValueFrom(this.http.post<T>(this.base + path, body)); }
