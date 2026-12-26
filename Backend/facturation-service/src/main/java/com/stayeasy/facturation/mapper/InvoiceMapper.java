@@ -13,10 +13,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.Year;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
-import java.util.UUID;
 
 @Component
 public class InvoiceMapper {
@@ -24,18 +22,37 @@ public class InvoiceMapper {
     public InvoiceResponse toResponse(Invoice e) {
         InvoiceResponse r = new InvoiceResponse();
         r.setId(e.getId());
+        r.setVersion(e.getVersion());
         r.setInvoiceNumber(e.getInvoiceNumber());
+        r.setIdempotencyKey(e.getIdempotencyKey());
         r.setReservationId(e.getReservationId());
         r.setUserId(e.getUserId());
         r.setOwnerId(e.getOwnerId());
         r.setCustomerName(e.getCustomerName());
+        r.setCustomerEmail(e.getCustomerEmail());
+        r.setSubtotal(e.getSubtotal());
+        r.setDiscountAmount(e.getDiscountAmount());
+        r.setPromoCode(e.getPromoCode());
+        r.setTaxAmount(e.getTaxAmount());
         r.setTotalAmount(e.getTotalAmount());
         r.setCurrency(e.getCurrency());
         r.setPaymentUrl(e.getPaymentUrl());
         r.setPaymentRef(e.getPaymentRef());
+        r.setPaymentProvider(e.getPaymentProvider());
+        r.setGatewayPaymentRef(e.getGatewayPaymentRef());
+        r.setGatewayPaymentStatus(e.getGatewayPaymentStatus());
+        r.setPaymentLink(e.getPaymentLink());
+        r.setPaymentAttemptedAt(e.getPaymentAttemptedAt());
         r.setStatus(e.getStatus());
+        r.setDueDate(e.getDueDate());
         r.setExpiresAt(e.getExpiresAt());
         r.setPaidAt(e.getPaidAt());
+        r.setCancelledAt(e.getCancelledAt());
+        r.setCancelReason(e.getCancelReason());
+        r.setRefundRequired(e.isRefundRequired());
+        r.setSentAt(e.getSentAt());
+        r.setCancellationMailSentAt(e.getCancellationMailSentAt());
+        r.setCancellationMailAttempts(e.getCancellationMailAttempts());
         r.setCreatedAt(e.getCreatedAt());
         r.setLines(e.getLines().stream().map(this::toLineResponse).toList());
         return r;
@@ -45,6 +62,7 @@ public class InvoiceMapper {
         InvoiceLineResponse r = new InvoiceLineResponse();
         r.setId(line.getId());
         r.setInvoiceId(line.getInvoice() != null ? line.getInvoice().getId() : null);
+        r.setLineType(line.getLineType());
         r.setDescription(line.getDescription());
         r.setQuantity(line.getQuantity());
         r.setUnitPrice(line.getUnitPrice());
@@ -61,24 +79,18 @@ public class InvoiceMapper {
         return line;
     }
 
-    public String generateInvoiceNumber(Long reservationId) {
-        if (reservationId != null) {
-            return "FAC-" + Year.now() + "-R" + String.format("%04d", reservationId);
-        }
-        String suffix = UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-        return "FAC-" + Year.now() + "-" + suffix;
-    }
-
     /** Construit une facture et ses lignes à partir de la réponse OpenFeign de reservation-service. */
-    public Invoice fromReservationDto(ReservationDto dto) {
+    public Invoice fromReservationDto(ReservationDto dto, String invoiceNumber, BigDecimal taxRate, int dueDays) {
         Invoice invoice = new Invoice();
-        invoice.setInvoiceNumber(generateInvoiceNumber(dto.getId()));
+        invoice.setInvoiceNumber(invoiceNumber);
         invoice.setReservationId(dto.getId());
         invoice.setUserId(dto.getUserId() != null ? dto.getUserId() : dto.getGuestId());
         invoice.setOwnerId(dto.getOwnerId());
         invoice.setCustomerName(dto.getGuestName() != null ? dto.getGuestName() : "Client " + invoice.getUserId());
+        invoice.setCustomerEmail(dto.getCustomerEmail() != null ? dto.getCustomerEmail() : dto.getGuestEmail());
         invoice.setCurrency(dto.getCurrency() != null && !dto.getCurrency().isBlank() ? dto.getCurrency() : "TND");
         invoice.setStatus(InvoiceStatus.ISSUED);
+        invoice.setDueDate(LocalDateTime.now().plusDays(dueDays));
         invoice.setExpiresAt(dto.getExpiresAt() != null ? dto.getExpiresAt() : LocalDateTime.now().plusDays(1));
         invoice.setPaymentUrl("http://localhost:3000/#pay-" + invoice.getInvoiceNumber());
 
@@ -89,26 +101,31 @@ public class InvoiceMapper {
                 ? " (" + dto.getCheckIn() + " au " + dto.getCheckOut() + ")"
                 : "";
 
-        BigDecimal total = dto.getTotalAmount() != null
+        BigDecimal baseAmount = dto.getTotalAmount() != null
                 ? dto.getTotalAmount().setScale(2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
 
-        addStayLines(invoice, roomLabel + period, nights, dto.getNightlyPrice(), total);
+        addStayLines(invoice, roomLabel + period, nights, dto.getNightlyPrice(), baseAmount, taxRate);
         return invoice;
     }
 
     /** Construit une facture à partir de l'événement RabbitMQ reservation.confirmed ou reservation.requested. */
-    public Invoice fromReservationEvent(Long reservationId, Map<String, Object> m) {
+    public Invoice fromReservationEvent(Long reservationId, Map<String, Object> m,
+                                         String invoiceNumber, BigDecimal taxRate, int dueDays) {
         Invoice invoice = new Invoice();
-        invoice.setInvoiceNumber(generateInvoiceNumber(reservationId));
+        invoice.setInvoiceNumber(invoiceNumber);
         invoice.setReservationId(reservationId);
         invoice.setUserId(m.get("userId") != null ? String.valueOf(m.get("userId")) : "unknown");
         invoice.setOwnerId(m.get("ownerId") != null ? String.valueOf(m.get("ownerId")) : null);
         invoice.setCustomerName(m.get("customerName") != null
                 ? String.valueOf(m.get("customerName"))
                 : "Client " + invoice.getUserId());
+        if (m.get("customerEmail") != null) {
+            invoice.setCustomerEmail(String.valueOf(m.get("customerEmail")));
+        }
         invoice.setCurrency(m.get("currency") != null ? String.valueOf(m.get("currency")) : "TND");
         invoice.setStatus(InvoiceStatus.ISSUED);
+        invoice.setDueDate(LocalDateTime.now().plusDays(dueDays));
         invoice.setExpiresAt(parseExpiresAt(m.get("expiresAt")));
         invoice.setPaymentUrl("http://localhost:3000/#pay-" + invoice.getInvoiceNumber());
 
@@ -124,17 +141,18 @@ public class InvoiceMapper {
                 : "";
 
         Object rawTotal = m.get("totalPrice") != null ? m.get("totalPrice") : m.get("totalAmount");
-        BigDecimal total = rawTotal != null
+        BigDecimal baseAmount = rawTotal != null
                 ? new BigDecimal(String.valueOf(rawTotal)).setScale(2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
 
-        addStayLines(invoice, roomLabel + period, nights, null, total);
+        addStayLines(invoice, roomLabel + period, nights, null, baseAmount, taxRate);
         return invoice;
     }
 
     private void addStayLines(Invoice invoice, String stayLabel, long nights,
-                              BigDecimal explicitNightlyPrice, BigDecimal total) {
+                              BigDecimal explicitNightlyPrice, BigDecimal total, BigDecimal taxRate) {
         if (total.compareTo(BigDecimal.ZERO) <= 0) {
+            invoice.recalculateAmounts(taxRate);
             return;
         }
         int qty = (int) Math.max(1L, nights);
@@ -154,7 +172,7 @@ public class InvoiceMapper {
         stayLine.setDescription("Séjour " + stayLabel);
         stayLine.setQuantity(qty);
         stayLine.setUnitPrice(unitPrice);
-        invoice.addLine(stayLine);
+        invoice.addLine(stayLine, taxRate);
 
         BigDecimal covered = unitPrice.multiply(BigDecimal.valueOf(qty));
         BigDecimal remainder = total.subtract(covered);
@@ -163,7 +181,7 @@ public class InvoiceMapper {
             extraLine.setDescription("Frais de service et taxes de séjour");
             extraLine.setQuantity(1);
             extraLine.setUnitPrice(remainder);
-            invoice.addLine(extraLine);
+            invoice.addLine(extraLine, taxRate);
         }
     }
 
