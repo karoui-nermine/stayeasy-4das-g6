@@ -6,7 +6,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 
 // Client OpenFeign résolu via Eureka vers reservation-service
-@FeignClient(name = "reservation-service")
+@FeignClient(name = "${app.reservation.service-name:reservation}")
 public interface ReservationClient {
 
     @GetMapping("/api/reservations/{id}")

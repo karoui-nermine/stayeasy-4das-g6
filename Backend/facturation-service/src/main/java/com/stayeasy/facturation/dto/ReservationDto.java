@@ -14,6 +14,8 @@ public class ReservationDto {
     private String guestId;
     private String userId;
     private String guestName;
+    private String guestEmail;
+    private String customerEmail;
     private String ownerId;
     private LocalDate checkIn;
     private LocalDate checkOut;
