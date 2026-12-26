@@ -48,6 +48,9 @@ public class ReservationMapper {
         m.put("ownerId", r.getOwnerId());
         m.put("customerName", r.getGuestName());
         m.put("roomLabel", "Chambre " + r.getRoomId());
+        m.put("roomId", r.getRoomId());
+        m.put("checkIn", String.valueOf(r.getCheckIn()));
+        m.put("checkOut", String.valueOf(r.getCheckOut()));
         m.put("nights", ChronoUnit.DAYS.between(r.getCheckIn(), r.getCheckOut()));
         m.put("totalAmount", r.getTotalAmount());
         m.put("currency", "TND");
