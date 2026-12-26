@@ -27,6 +27,10 @@ public class InvoiceLine {
     @OnDelete(action = OnDeleteAction.CASCADE)
     private Invoice invoice;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "line_type", nullable = false)
+    private LineType lineType = LineType.ITEM;
+
     @Column(nullable = false)
     private String description;
 
@@ -43,6 +47,9 @@ public class InvoiceLine {
     @PrePersist
     @PreUpdate
     public void computeLineTotal() {
+        if (lineType == null) {
+            lineType = LineType.ITEM;
+        }
         if (unitPrice != null && quantity != null) {
             this.unitPrice = unitPrice.setScale(2, RoundingMode.HALF_UP);
             this.lineTotal = this.unitPrice.multiply(BigDecimal.valueOf(quantity))
