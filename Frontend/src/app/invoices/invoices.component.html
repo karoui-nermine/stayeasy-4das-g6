@@ -1,0 +1,279 @@
+<section class="welcome banner" [class.slim]="view!=='home' && view!=='list'">
+  <svg class="art" viewBox="0 0 420 300" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <g transform="rotate(-12 150 150)"><path fill="#ffffff14" d="M70 30h150v230l-19-14-19 14-18-14-19 14-19-14-19 14-18-14-19 14z"/><path d="M95 72h70M95 104h100M95 132h100M95 160h60M160 204h35"/></g>
+    <g transform="rotate(9 290 170)"><path fill="#ffffff1c" d="M220 110h170v110H220z"/><path d="M220 140h170M240 196h40"/><circle cx="355" cy="192" r="13"/><circle cx="338" cy="192" r="13"/></g>
+    <circle cx="300" cy="62" r="30" fill="#ffffff14"/><path d="M287 62l9 9 18-18"/>
+  </svg>
+  <div class="banner-text">
+    @if (view!=='home') { <button type="button" class="banner-back" (click)="goHome()"><app-icon name="back" [size]="16"/>Vue d'ensemble</button> }
+    <h1>{{head.title}}</h1><p>{{head.text}}</p>
+    @if (view==='home' || view==='list') {
+      <div class="banner-actions">
+        @if (guest) { <button type="button" class="welcome-btn" (click)="backToList('ISSUED')"><app-icon name="card"/>Voir ce que je dois payer</button> }
+        @else { <button type="button" class="welcome-btn" (click)="startCreate()"><app-icon name="plus"/>Nouvelle facture</button> }
+        <button type="button" class="banner-icon" aria-label="Actualiser" title="Actualiser" [disabled]="busy" (click)="load()"><app-icon name="refresh"/></button>
+      </div>
+    }
+  </div>
+  @if (view==='home' || view==='list') {
+    <div class="banner-tiles">
+      @for (c of statuses; track c.status) {
+        <button type="button" [class]="'tile ' + c.status" (click)="backToList(c.status)"><i><app-icon [name]="c.icon"/></i><span><b>{{count(c.status)}}</b>{{c.label}}</span></button>
+      }
+      <button type="button" class="tile" (click)="go('stats')"><i><app-icon [name]="guest ? 'card' : 'chart'"/></i><span><b [class.long]="guest">{{lastTile.value}}</b>{{lastTile.label}}</span></button>
+    </div>
+  }
+</section>
+
+<nav class="tabs" aria-label="Rubriques des factures">
+  <button [class.on]="view==='home'" (click)="goHome()"><app-icon name="grid" [size]="16"/>Vue d'ensemble</button>
+  <button [class.on]="view==='list'" (click)="backToList()"><app-icon name="receipt" [size]="16"/>Liste</button>
+  <button [class.on]="view==='stats'" (click)="go('stats')"><app-icon name="chart" [size]="16"/>Statistiques</button>
+  @if (!guest) {
+    <button [class.on]="view==='create'" (click)="startCreate()"><app-icon name="plus" [size]="16"/>Nouvelle facture</button>
+    <button [class.on]="view==='reservation'" (click)="startReservation()"><app-icon name="calendar" [size]="16"/>Réservation</button>
+    <button [class.on]="view==='promo'" (click)="go('promo')"><app-icon name="ticket" [size]="16"/>Codes promo</button>
+    <button [class.on]="view==='tools'" (click)="go('tools')"><app-icon name="tool" [size]="16"/>Outils</button>
+  }
+</nav>
+
+  @if (error) { <p class="error msg" role="alert">{{error}}</p> }
+  @if (info) { <p class="ok msg" role="status">{{info}}</p> }
+  @if (busy) { <p class="msg wait">Traitement en cours…</p> }
+  @if (confirmation; as c) {
+    <div class="confirm msg"><b>{{c.text}}</b>
+      <span><button class="danger" (click)="confirm()">Confirmer</button> <button class="btn" (click)="confirmation=null">Retour</button></span></div>
+  }
+  @if (returnPaymentId) {
+    <div class="confirm msg"><b>Retour de Mollie : vérifie si le paiement est confirmé.</b>
+      <span><button class="primary" [disabled]="busy" (click)="verify(returnPaymentId)">Vérifier le paiement</button></span></div>
+  } @else if (paymentReturn && !invoice) {
+    <p class="msg wait">Retour de Mollie : ouvre la facture concernée pour voir son statut.</p>
+  }
+
+  @switch (view) {
+    @case ('home') {
+      <div class="shortcuts">
+        <button type="button" (click)="backToList()"><i><app-icon name="receipt" [size]="22"/></i><b>{{guest ? 'Mes factures' : 'Liste des factures'}}</b><small>Chercher, ouvrir, payer, télécharger</small><app-icon class="go" name="arrow"/></button>
+        <button type="button" (click)="go('stats')"><i class="t"><app-icon name="chart" [size]="22"/></i><b>Statistiques</b><small>Montants, évolution et répartition</small><app-icon class="go" name="arrow"/></button>
+        @if (!guest) {
+          <button type="button" (click)="startReservation()"><i><app-icon name="calendar" [size]="22"/></i><b>Réservations</b><small>Facturer un séjour enregistré</small><app-icon class="go" name="arrow"/></button>
+          <button type="button" (click)="go('promo')"><i class="t"><app-icon name="ticket" [size]="22"/></i><b>Codes promo</b><small>Créer et suivre les remises</small><app-icon class="go" name="arrow"/></button>
+          <button type="button" (click)="go('tools')"><i><app-icon name="tool" [size]="22"/></i><b>Outils</b><small>E-mail, échéances, erreurs</small><app-icon class="go" name="arrow"/></button>
+        }
+      </div>
+      @if (nextDue.length) {
+        <h2 class="section-title">{{guest ? 'À payer en premier' : 'Prochaines échéances'}}</h2>
+        <div class="cards-grid">@for (i of nextDue; track i.id) { <ng-container [ngTemplateOutlet]="card" [ngTemplateOutletContext]="{ $implicit: i }"/> }</div>
+      } @else if (loaded) { <div class="empty">{{guest && !invoices.length ? "Tu n'as aucune facture ici. Une facture apparaît quand ta réservation est facturée." : 'Aucune facture à payer.'}}</div> }
+    }
+
+    @case ('list') {
+      <div class="filters">
+        <label class="search"><app-icon name="search"/><input type="search" aria-label="Rechercher une facture" placeholder="Rechercher : numéro, client, réservation…" [(ngModel)]="filters.search" (ngModelChange)="filtered()"></label>
+        <select aria-label="Statut" [(ngModel)]="filters.status" (ngModelChange)="filtered()"><option value="">Tous les statuts</option><option value="ISSUED">Émises</option><option value="PAID">Payées</option><option value="CANCELLED">Annulées</option></select>
+        <div class="switch" role="group" aria-label="Affichage">
+          <button type="button" [class.on]="display==='columns'" [attr.aria-pressed]="display==='columns'" (click)="display='columns'"><app-icon name="columns" [size]="16"/>Colonnes</button>
+          <button type="button" [class.on]="display==='table'" [attr.aria-pressed]="display==='table'" (click)="display='table'"><app-icon name="list" [size]="16"/>Tableau</button></div>
+        <details><summary>Plus de filtres</summary>
+          <div class="grid">
+            <label>Montant min.<input type="number" min="0" step="0.01" [(ngModel)]="filters.minAmount" (ngModelChange)="filtered()"></label>
+            <label>Montant max.<input type="number" min="0" step="0.01" [(ngModel)]="filters.maxAmount" (ngModelChange)="filtered()"></label>
+            <label>Créée à partir du<input type="date" [(ngModel)]="filters.from" (ngModelChange)="filtered()"></label>
+            <label>Jusqu'au<input type="date" [(ngModel)]="filters.to" (ngModelChange)="filtered()"></label>
+            <div class="row end"><button type="button" class="btn" (click)="resetFilters()">Effacer les filtres</button></div>
+          </div></details>
+      </div>
+      @if (loaded && !shown.length) {
+        <div class="empty">{{guest && !invoices.length ? "Tu n'as aucune facture ici. Une facture apparaît quand ta réservation est facturée." : 'Aucune facture ne correspond.'}}</div>
+      } @else if (display==='columns') {
+        <div class="board" [class.one]="filters.status">
+          @for (c of columns; track c.status) {
+            <section [class]="'column ' + c.status" [attr.aria-label]="c.label">
+              <div class="column-head"><i><app-icon [name]="c.icon"/></i><h2>{{c.label}}</h2><span>{{c.total}}</span></div>
+              <div class="column-cards">
+                @for (i of c.items; track i.id) { <ng-container [ngTemplateOutlet]="card" [ngTemplateOutletContext]="{ $implicit: i }"/> }
+                @empty { @if (loaded) { <div class="none"><i><app-icon [name]="c.icon"/></i>Aucune facture</div> } }
+              </div>
+              @if (c.total > c.items.length) { <button type="button" class="btn more" (click)="more(c.status)">Voir plus ({{c.total - c.items.length}})</button> }
+            </section>
+          }
+        </div>
+      } @else {
+        <div class="table-wrap"><table>
+          <thead><tr><th>N°</th><th>Client</th><th>Réservation</th><th>Total</th><th>Statut</th><th>Échéance</th><th></th></tr></thead>
+          <tbody>
+            @for (i of rows; track i.id) {
+              <tr><td><b>{{i.invoiceNumber}}</b></td><td>{{i.customerName}}</td><td>{{i.reservationId ?? '—'}}</td><td>{{money(i.totalAmount, i.currency)}}</td>
+                <td><span [class]="'tag ' + i.status">{{statusLabel(i.status)}}</span></td><td>{{date(i.dueDate)}}</td>
+                <td class="row"><button class="btn" [disabled]="busy" (click)="open(i.id)">Ouvrir</button><button class="btn" [disabled]="busy" (click)="pdf(i.id, i.invoiceNumber)">PDF</button>@if (i.status==='ISSUED') { <button class="btn pay" [disabled]="busy" (click)="goToMollie(i)">Payer</button> }</td></tr>
+            }
+          </tbody></table></div>
+        <div class="row pager">
+          <button class="btn" [disabled]="page===0" (click)="page=page-1">Précédent</button>
+          <span>Page {{page+1}} / {{pages}} · {{shown.length}} facture(s)</span>
+          <button class="btn" [disabled]="page+1>=pages" (click)="page=page+1">Suivant</button>
+        </div>
+      }
+    }
+
+    @case ('stats') { <app-invoice-stats (openInvoice)="open($event)"></app-invoice-stats> }
+
+    @case ('promo') { <app-promo-codes></app-promo-codes> }
+
+    @case ('detail') { @if (invoice; as i) {
+      <div class="card sheet">
+      <div class="row between"><h3>{{i.invoiceNumber}} <span [class]="'tag ' + i.status">{{statusLabel(i.status)}}</span></h3>
+        <button class="btn" [disabled]="busy" (click)="open(i.id)">Actualiser</button></div>
+      @if (i.refundRequired) { <p class="error msg">Remboursement à faire : la réservation a été annulée après le paiement.</p> }
+      <dl>
+        <div><dt>Client</dt><dd>{{i.customerName}}</dd></div><div><dt>E-mail</dt><dd>{{i.customerEmail || 'Aucun : aucun e-mail ne sera envoyé'}}</dd></div>
+        <div><dt>Réservation</dt><dd>{{i.reservationId ?? 'Aucune'}}</dd></div><div><dt>Créée le</dt><dd>{{date(i.createdAt)}}</dd></div>
+        <div><dt>Échéance</dt><dd>{{date(i.dueDate)}}</dd></div><div><dt>Envoyée le</dt><dd>{{date(i.sentAt)}}</dd></div>
+        @if (i.status==='PAID') { <div><dt>Payée le</dt><dd>{{date(i.paidAt)}}</dd></div><div><dt>Référence</dt><dd>{{i.paymentRef}}</dd></div> }
+        @if (i.status==='CANCELLED') { <div><dt>Annulée le</dt><dd>{{date(i.cancelledAt)}}</dd></div><div><dt>Motif</dt><dd>{{i.cancelReason}}</dd></div>
+          <div><dt>E-mail d'annulation</dt><dd>{{i.cancellationMailSentAt ? 'Envoyé le ' + date(i.cancellationMailSentAt) : 'Non envoyé (' + i.cancellationMailAttempts + ' essai(s))'}}</dd></div> }
+      </dl>
+
+      <div class="table-wrap"><table>
+        <thead><tr><th>Type</th><th>Description</th><th>Qté</th><th>Prix unitaire</th><th>Total</th><th></th></tr></thead>
+        <tbody>
+          @for (l of i.lines; track l.id) {
+            @if (editedLine?.id===l.id) {
+              <tr><td>{{l.lineType}}</td><td><input aria-label="Description" [(ngModel)]="editedLine!.description"></td><td><input aria-label="Quantité" type="number" min="1" [(ngModel)]="editedLine!.quantity"></td>
+                <td><input aria-label="Prix unitaire" type="number" min="0.01" step="0.01" [(ngModel)]="editedLine!.unitPrice"></td><td></td>
+                <td class="row"><button class="primary" [disabled]="busy" (click)="saveLine()">Enregistrer</button><button class="btn" (click)="editedLine=null">Retour</button></td></tr>
+            } @else {
+              <tr><td>{{l.lineType}}</td><td>{{l.description}}</td><td>{{l.quantity}}</td><td>{{money(l.unitPrice, i.currency)}}</td><td>{{money(l.lineTotal, i.currency)}}</td>
+                <td class="row">@if (l.lineType!=='ITEM') { <small>Automatique</small> } @else if (i.status==='ISSUED' && !guest) {
+                  <button class="btn" [disabled]="busy" (click)="editLine(l)">Modifier</button><button class="btn" [disabled]="busy" (click)="removeLine(l)">Supprimer</button> }</td></tr>
+            }
+          }
+        </tbody></table></div>
+      <p class="totals">Sous-total {{money(i.subtotal, i.currency)}} · Remise{{i.promoCode ? ' (code ' + i.promoCode + ')' : ''}} −{{money(i.discountAmount, i.currency)}} · Taxe {{money(i.taxAmount, i.currency)}} · <b>Total {{money(i.totalAmount, i.currency)}}</b></p>
+      </div>
+
+      @if (i.status==='ISSUED') {
+        @if (i.promoCode) {
+          <div class="card promo row between"><span>Code promo <b>{{i.promoCode}}</b> appliqué : −{{money(i.discountAmount, i.currency)}} avant taxe</span>
+            <button class="btn" [disabled]="busy" (click)="removePromoCode()">Retirer</button></div>
+        } @else if (!i.discountAmount) {
+          <form class="card promo row" (ngSubmit)="applyPromoCode()"><label>Code promo<input name="promo" maxlength="20" autocomplete="off" [(ngModel)]="promoCode"></label>
+            <button class="primary" [disabled]="busy || !promoCode.trim()">Appliquer le code</button></form>
+        }
+      }
+      @if (i.status==='ISSUED' && !guest) {
+        <form class="grid card" (ngSubmit)="addLine()"><h4>Ajouter une ligne</h4>
+          <label>Description<input name="d" required [(ngModel)]="newLine.description"></label>
+          <label>Quantité<input name="q" type="number" min="1" [(ngModel)]="newLine.quantity"></label>
+          <label>Prix unitaire<input name="p" type="number" min="0.01" step="0.01" [(ngModel)]="newLine.unitPrice"></label>
+          <div class="row end"><button class="primary" [disabled]="busy">Ajouter</button></div></form>
+        @if (!i.promoCode) { <form class="grid card" (ngSubmit)="applyDiscount()"><h4>Remise</h4>
+          <label>Type<select name="t" [(ngModel)]="discount.type"><option value="percent">Pourcentage (%)</option><option value="amount">Montant ({{i.currency}})</option></select></label>
+          <label>Valeur<input name="v" type="number" min="0" step="0.01" [(ngModel)]="discount.value"></label>
+          <div class="row end"><button class="primary" [disabled]="busy">Appliquer</button></div></form> }
+        <form class="grid card" (ngSubmit)="pay()"><h4>Payer</h4>
+          <label>Référence (facultatif)<input name="r" [(ngModel)]="paymentRef"></label>
+          <div class="row end"><button class="primary" [disabled]="busy">Payer</button>
+            <button type="button" class="btn" [disabled]="busy" (click)="payOnline()">Payer en ligne (Mollie)</button></div>
+          @if (payment || i.gatewayPaymentRef) {
+            <div class="row wide">
+              @if (payment?.checkoutUrl || i.paymentLink; as url) { <a class="btn" [href]="url" target="_blank" rel="noopener">Ouvrir la page de paiement Mollie</a> }
+              @if (payment) { <span>{{money(payment.amount, payment.currency)}}</span> }
+              <button type="button" class="btn" [disabled]="busy" (click)="verify(payment?.paymentId || i.gatewayPaymentRef!)">Vérifier le paiement</button></div>
+          }</form>
+        <form class="grid card" (ngSubmit)="cancel()"><h4>Annuler</h4>
+          <label>Motif (obligatoire)<input name="m" [(ngModel)]="cancelReason"></label>
+          <div class="row end"><button class="danger" [disabled]="busy">Annuler la facture</button></div></form>
+      }
+      <div class="row actions">
+        @if (guest && i.status==='ISSUED') { <button class="btn pay" [disabled]="busy" (click)="goToMollie(i)">Payer</button> }
+        <button class="primary" [disabled]="busy" (click)="pdf(i.id, i.invoiceNumber)">Télécharger le PDF</button>
+        @if (!guest) { <button class="btn" [disabled]="busy" (click)="duplicate()">Dupliquer</button>
+        <button class="btn" [disabled]="busy || i.status==='CANCELLED'" (click)="markSent()">Marquer envoyée</button>
+        <button class="danger" [disabled]="busy || i.status!=='ISSUED'" (click)="remove()">Supprimer</button> }
+      </div>
+    } }
+
+    @case ('create') {
+      <form class="card" (ngSubmit)="create()">
+        <div class="grid">
+          <label>Client<input name="n" required [(ngModel)]="form.customerName"></label>
+          <label>E-mail du client<input name="e" type="email" [(ngModel)]="form.customerEmail"></label>
+          <label>N° de réservation (facultatif)<input name="rid" type="number" min="1" [(ngModel)]="form.reservationId"></label>
+          <label>Échéance (facultatif)<input name="due" type="datetime-local" [(ngModel)]="form.dueDate"></label>
+          <label>Type de remise<select name="dt" [(ngModel)]="form.discountType"><option value="percent">Pourcentage (%)</option><option value="amount">Montant (TND)</option></select></label>
+          <label>Remise<input name="dv" type="number" min="0" step="0.01" [(ngModel)]="form.discountValue"></label>
+        </div>
+        @for (l of form.lines; track l; let n = $index) {
+          <div class="grid card inner">
+            <label>Description<input [name]="'d'+n" required [(ngModel)]="l.description"></label>
+            <label>Quantité<input [name]="'q'+n" type="number" min="1" [(ngModel)]="l.quantity"></label>
+            <label>Prix unitaire<input [name]="'p'+n" type="number" min="0.01" step="0.01" [(ngModel)]="l.unitPrice"></label>
+            <div class="row end"><button type="button" class="btn" [disabled]="form.lines.length===1" (click)="form.lines.splice(n,1)">Retirer</button></div>
+          </div>
+        }
+        <div class="row actions">
+          <button type="button" class="btn" (click)="form.lines.push({description:'',quantity:1,unitPrice:0})">Ajouter une ligne</button>
+          <button class="primary" [disabled]="busy">Créer la facture</button>
+          @if (createdId && info) { <button type="button" class="btn" (click)="open(createdId)">Ouvrir la facture</button> }
+        </div>
+        <small>Sans échéance, le délai par défaut du service s'applique. À l'échéance, une facture impayée est annulée et l'e-mail part vers l'adresse du client. Sans adresse, aucun e-mail n'est envoyé. Renvoyer ce même formulaire ne crée pas de doublon.</small>
+      </form>
+    }
+
+    @case ('reservation') {
+      <div class="row between"><h3>Réservations enregistrées</h3><button class="btn" [disabled]="busy" (click)="loadReservations()">Actualiser</button></div>
+      @if (reservations?.length) {
+        <div class="table-wrap res"><table>
+          <thead><tr><th>N°</th><th>Voyageur</th><th>Chambre</th><th>Séjour</th><th>Montant</th><th>Statut</th><th>Facture</th></tr></thead>
+          <tbody>
+            @for (r of reservations; track r.id) {
+              <tr><td><b>{{r.id}}</b></td><td>{{r.guestName || r.guestId}}</td><td>{{r.roomId}}</td><td>{{date(r.checkIn)}} au {{date(r.checkOut)}}</td><td>{{money(r.totalAmount)}}</td>
+                <td><span [class]="'tag ' + (r.status==='CONFIRMED' ? 'PAID' : r.status)">{{reservationStatus(r.status)}}</span></td>
+                <td class="row">@if (invoiceOf(r); as i) { <button class="btn" [disabled]="busy" (click)="open(i.id)">Voir {{i.invoiceNumber}}</button> }
+                  @else if (r.status==='CANCELLED') { <small>Réservation annulée</small> }
+                  @else { <button class="primary" [disabled]="busy" (click)="invoiceReservation(r.id)">Facturer</button> }</td></tr>
+            }
+          </tbody></table></div>
+      } @else if (reservations && !busy) { <div class="empty res">Aucune réservation enregistrée.</div> }
+      <form class="grid card" (ngSubmit)="simulate()"><h4>Simuler une réservation confirmée (RabbitMQ)</h4>
+        <label>N° de réservation<input name="sid" type="number" min="1" [(ngModel)]="simulation.reservationId"></label>
+        <label>N° de chambre<input name="room" type="number" min="1" [(ngModel)]="simulation.roomId"></label>
+        <label>Client<input name="cn" [(ngModel)]="simulation.customerName"></label>
+        <label>E-mail du client<input name="ce" type="email" [(ngModel)]="simulation.customerEmail"></label>
+        <label>Arrivée<input name="sd" type="date" [(ngModel)]="simulation.startDate"></label>
+        <label>Départ<input name="ed" type="date" [(ngModel)]="simulation.endDate"></label>
+        <label>Prix total (TND)<input name="tp" type="number" min="0.01" step="0.01" [(ngModel)]="simulation.totalPrice"></label>
+        <div class="row end"><button class="primary" [disabled]="busy || !simulation.reservationId">Publier l'événement</button></div></form>
+    }
+
+    @case ('tools') {
+      <form class="grid card" (ngSubmit)="sendTestMail()"><h4>E-mail de test</h4>
+        <label>Destinataire<input name="to" type="email" required [(ngModel)]="testMail"></label>
+        <div class="row end"><button class="primary" [disabled]="busy || !testMail">Envoyer un vrai e-mail</button></div></form>
+      <div class="card"><h4>Factures impayées</h4><div class="row"><button class="primary" [disabled]="busy" (click)="overdue()">Lancer le contrôle des échéances</button>
+        <small>Annule les factures échues et envoie les e-mails d'annulation.</small></div></div>
+      <div class="card"><h4>Messages en erreur (RabbitMQ)</h4><div class="row"><button class="primary" [disabled]="busy" (click)="loadDead()">Voir les messages</button>
+        <button class="btn" [disabled]="busy || !dead?.count" (click)="requeue()">Rejouer</button></div>
+        @if (dead) { <p>{{dead.count}} message(s) dans {{dead.queue}}</p> @for (m of dead.messages; track $index) { <pre>{{m}}</pre> } }</div>
+    }
+  }
+
+<ng-template #card let-i>
+  <article [class]="'invoice ' + i.status">
+    <div class="invoice-top"><i><app-icon name="receipt"/></i><b>{{i.invoiceNumber}}</b><span [class]="'tag ' + i.status">{{statusLabel(i.status)}}</span></div>
+    <h3>{{i.customerName}}</h3>
+    <p class="amount">{{money(i.totalAmount, i.currency)}}</p>
+    <p class="meta">
+      @if (i.reservationId) { <span><app-icon name="calendar" [size]="15"/>Réservation {{i.reservationId}}</span> }
+      @if (i.promoCode) { <span><app-icon name="ticket" [size]="15"/>{{i.promoCode}}</span> }
+      <span><app-icon name="clock" [size]="15"/>{{i.status==='PAID' ? 'Payée le ' + date(i.paidAt) : i.status==='CANCELLED' ? 'Annulée le ' + date(i.cancelledAt) : 'À payer avant le ' + date(i.dueDate)}}</span>
+    </p>
+    <div class="invoice-actions">
+      @if (i.status==='ISSUED') { <button type="button" class="primary" [disabled]="busy" (click)="goToMollie(i)"><app-icon name="card" [size]="16"/>Payer</button> }
+      <button type="button" class="btn" [disabled]="busy" (click)="open(i.id)">Ouvrir<app-icon name="arrow" [size]="15"/></button>
+      <button type="button" class="btn" [disabled]="busy" [attr.aria-label]="'PDF de ' + i.invoiceNumber" (click)="pdf(i.id, i.invoiceNumber)">PDF</button>
+    </div>
+  </article>
+</ng-template>
