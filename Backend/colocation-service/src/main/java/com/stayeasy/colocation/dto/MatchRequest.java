@@ -1,6 +1,9 @@
 package com.stayeasy.colocation.dto;
 
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Pattern;
 import lombok.Data;
 
 import java.util.List;
@@ -9,6 +12,8 @@ import java.util.List;
 public class MatchRequest {
     @NotNull
     private Long sharedStayId;
-    private List<String> preferences;
+    @Size(max = 10)
+    private List<@Pattern(regexp = "NATURE|BIEN_ETRE|CULTURE|AVENTURE|DETENTE|AUTRE") String> preferences;
+    @PositiveOrZero
     private Double budgetMax;
 }

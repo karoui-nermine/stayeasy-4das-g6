@@ -17,7 +17,6 @@ public class FeedbackMapper {
     /** Copie uniquement les champs renseignes (les valeurs par defaut de l'entite sont conservees). */
     public void updateEntity(Feedback e, FeedbackRequest r) {
         if (r.getSharedStayId() != null) e.setSharedStayId(r.getSharedStayId());
-        if (r.getUserId() != null) e.setUserId(r.getUserId());
         if (r.getRating() != null) e.setRating(r.getRating());
         if (r.getComment() != null) e.setComment(r.getComment());
     }

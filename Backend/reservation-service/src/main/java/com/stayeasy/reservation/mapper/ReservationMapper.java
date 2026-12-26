@@ -43,14 +43,13 @@ public class ReservationMapper {
     /** Charge utile des evenements RabbitMQ (reservation.requested / confirmed / cancelled). */
     public Map<String, Object> toEvent(Reservation r) {
         Map<String, Object> m = new HashMap<>();
+        m.put("eventId", "reservation-" + r.getId() + "-" + r.getStatus().toLowerCase());
         m.put("reservationId", r.getId());
         m.put("userId", r.getGuestId());
         m.put("ownerId", r.getOwnerId());
+        m.put("roomId", r.getRoomId());
         m.put("customerName", r.getGuestName());
         m.put("roomLabel", "Chambre " + r.getRoomId());
-        m.put("roomId", r.getRoomId());
-        m.put("checkIn", String.valueOf(r.getCheckIn()));
-        m.put("checkOut", String.valueOf(r.getCheckOut()));
         m.put("nights", ChronoUnit.DAYS.between(r.getCheckIn(), r.getCheckOut()));
         m.put("totalAmount", r.getTotalAmount());
         m.put("currency", "TND");

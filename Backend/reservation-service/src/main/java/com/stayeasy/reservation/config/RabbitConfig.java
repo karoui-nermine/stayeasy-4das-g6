@@ -3,9 +3,6 @@ package com.stayeasy.reservation.config;
 import org.springframework.amqp.core.*;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.amqp.rabbit.retry.MessageRecoverer;
-import org.springframework.amqp.rabbit.retry.RepublishMessageRecoverer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -13,7 +10,6 @@ import org.springframework.context.annotation.Configuration;
 public class RabbitConfig {
 
     public static final String EXCHANGE = "stayeasy.events";
-    public static final String FAILED_QUEUE = "reservation.payment.dlq";
 
     @Bean
     public TopicExchange exchange() {
@@ -28,17 +24,6 @@ public class RabbitConfig {
     @Bean
     public Queue queue() {
         return new Queue("reservation.payment", true);
-    }
-
-    /** Messages en échec après les essais prévus (voir application.properties). */
-    @Bean
-    public Queue failedPaymentQueue() {
-        return new Queue(FAILED_QUEUE, true);
-    }
-
-    @Bean
-    public MessageRecoverer paymentMessageRecoverer(RabbitTemplate rabbitTemplate) {
-        return new RepublishMessageRecoverer(rabbitTemplate, "", FAILED_QUEUE);
     }
 
     @Bean

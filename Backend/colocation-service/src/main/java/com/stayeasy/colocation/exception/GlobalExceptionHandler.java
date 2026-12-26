@@ -5,6 +5,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.time.LocalDateTime;
 
@@ -26,6 +27,25 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, e.getMessage());
     }
 
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> duplicateOrConstraint(DataIntegrityViolationException e) {
+        return build(HttpStatus.CONFLICT, "Cette action entre en conflit avec une donnée existante");
+    }
+
+    @ExceptionHandler(ForbiddenException.class)
+    public ResponseEntity<ErrorResponse> forbidden(ForbiddenException e) {
+        return build(HttpStatus.FORBIDDEN, e.getMessage());
+    }
+
+    @ExceptionHandler(UnauthorizedException.class)
+    public ResponseEntity<ErrorResponse> unauthorized(UnauthorizedException e) {
+        return build(HttpStatus.UNAUTHORIZED, e.getMessage());
+    }
+
+    @ExceptionHandler(BadGatewayException.class)
+    public ResponseEntity<ErrorResponse> badGateway(BadGatewayException e) {
+        return build(HttpStatus.BAD_GATEWAY, e.getMessage());
+    }
     @ExceptionHandler(ServiceUnavailableException.class)
     public ResponseEntity<ErrorResponse> unavailable(ServiceUnavailableException e) {
         return build(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
@@ -35,7 +55,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> validation(MethodArgumentNotValidException e) {
         String msg = e.getBindingResult().getFieldErrors().stream()
                 .map(f -> f.getField() + " : " + f.getDefaultMessage())
-                .reduce((a, b) -> a + " ; " + b).orElse("Données invalides");
+                .reduce((a, b) -> a + " ; " + b).orElse("DonnÃ©es invalides");
         return build(HttpStatus.BAD_REQUEST, msg);
     }
 
@@ -44,3 +64,4 @@ public class GlobalExceptionHandler {
                 .body(new ErrorResponse(LocalDateTime.now(), status.value(), status.getReasonPhrase(), message));
     }
 }
+

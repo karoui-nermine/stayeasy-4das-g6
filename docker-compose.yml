@@ -15,38 +15,35 @@ services:
     image: rabbitmq:3.13-management
     ports: ["5672:5672","15672:15672"]
     healthcheck: { test: ["CMD","rabbitmq-diagnostics","-q","ping"], interval: 10s, retries: 20 }
-  keycloak:
-    image: quay.io/keycloak/keycloak:24.0
-    command: start-dev --import-realm
-    environment: { KEYCLOAK_ADMIN: admin, KEYCLOAK_ADMIN_PASSWORD: admin }
-    ports: ["8180:8080"]
-    volumes: ["./infra/keycloak/stayeasy-realm.json:/opt/keycloak/data/import/stayeasy-realm.json"]
   eureka:
     build: ./infra/eureka-server
     ports: ["8761:8761"]
   api-gateway:
     build: ./infra/api-gateway
     ports: ["9000:9000"]
-    environment: { EUREKA_URL: "http://eureka:8761/eureka", KEYCLOAK_JWK: "http://keycloak:8080/realms/stayeasy/protocol/openid-connect/certs" }
-    depends_on: [eureka, keycloak]
+    environment:
+      EUREKA_URL: "http://eureka:8761/eureka"
+      JWT_SECRET: "${JWT_SECRET:-stayeasy-local-development-secret-change-me}"
+      GATEWAY_SECURITY_ENABLED: "true"
+    depends_on: [eureka, user-service]
   accommodation-service:
-    build: ./backend/accommodation-service
-    ports: ["8081:8081"]
+    build: ./Backend/accommodation-service
+    ports: ["8088:8088"]
     environment: { DB_URL: "jdbc:postgresql://postgres:5432/accommodation_db", EUREKA_URL: "http://eureka:8761/eureka", RABBIT_HOST: rabbitmq }
     depends_on:
       postgres: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
       eureka: { condition: service_started }
   reservation-service:
-    build: ./backend/reservation-service
+    build: ./Backend/reservation-service
     ports: ["8082:8082"]
-    environment: { DB_URL: "jdbc:postgresql://postgres:5432/reservation_db", EUREKA_URL: "http://eureka:8761/eureka", RABBIT_HOST: rabbitmq }
+    environment: { DB_URL: "jdbc:postgresql://postgres:5432/reservation_db", DB_USER: stayeasy, DB_PASSWORD: stayeasy, EUREKA_URL: "http://eureka:8761/eureka", RABBIT_HOST: rabbitmq }
     depends_on:
       postgres: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
       eureka: { condition: service_started }
   maintenance-service:
-    build: ./backend/maintenance-service
+    build: ./Backend/maintenance-service
     ports: ["8083:8083"]
     environment: { DB_URL: "jdbc:mysql://mysql:3306/maintenance_db?allowPublicKeyRetrieval=true&useSSL=false", EUREKA_URL: "http://eureka:8761/eureka", RABBIT_HOST: rabbitmq }
     depends_on:
@@ -54,7 +51,7 @@ services:
       rabbitmq: { condition: service_healthy }
       eureka: { condition: service_started }
   colocation-service:
-    build: ./backend/colocation-service
+    build: ./Backend/colocation-service
     ports: ["8084:8084"]
     environment: { DB_URL: "jdbc:mysql://mysql:3306/colocation_db?allowPublicKeyRetrieval=true&useSSL=false", EUREKA_URL: "http://eureka:8761/eureka", RABBIT_HOST: rabbitmq }
     depends_on:
@@ -62,63 +59,49 @@ services:
       rabbitmq: { condition: service_healthy }
       eureka: { condition: service_started }
   facturation-service:
-    build: ./backend/facturation-service
+    build: ./Backend/facturation-service
     ports: ["8085:8085"]
-    environment:
-      TZ: "Europe/Paris"
-      DB_URL: "jdbc:postgresql://postgres:5432/facturation_db"
-      KEYCLOAK_JWK: "http://keycloak:8080/realms/stayeasy/protocol/openid-connect/certs"
-      EUREKA_URL: "http://eureka:8761/eureka"
-      RABBIT_HOST: rabbitmq
-      MOLLIE_API_KEY: "${MOLLIE_API_KEY:-}"
-      MOLLIE_BASE_URL: "${MOLLIE_BASE_URL:-https://api.mollie.com/v2}"
-      MOLLIE_WEBHOOK_URL: "${MOLLIE_WEBHOOK_URL:-}"
-      MOLLIE_REDIRECT_URL: "${MOLLIE_REDIRECT_URL:-http://localhost:3000/payment-return}"
-      MOLLIE_CURRENCY: "${MOLLIE_CURRENCY:-EUR}"
-      PAYMENT_MOCK: "${PAYMENT_MOCK:-true}"
-      PAYMENT_DELAY: "${PAYMENT_DELAY:-2m}"
-      OVERDUE_CHECK_INTERVAL: "${OVERDUE_CHECK_INTERVAL:-PT1M}"
-      MAIL_HOST: "${MAIL_HOST:-smtp.gmail.com}"
-      MAIL_PORT: "${MAIL_PORT:-587}"
-      MAIL_USERNAME: "${MAIL_USERNAME:-}"
-      MAIL_PASSWORD: "${MAIL_PASSWORD:-}"
-      MAIL_FROM: "${MAIL_FROM:-}"
-      MAIL_SMTP_AUTH: "${MAIL_SMTP_AUTH:-true}"
-      MAIL_SMTP_STARTTLS: "${MAIL_SMTP_STARTTLS:-true}"
-      APP_MAIL_ENABLED: "${APP_MAIL_ENABLED:-false}"
-      APP_MAIL_TEST_RECIPIENT: "${APP_MAIL_TEST_RECIPIENT:-}"
+    environment: { DB_URL: "jdbc:postgresql://postgres:5432/facturation_db", EUREKA_URL: "http://eureka:8761/eureka", RABBIT_HOST: rabbitmq }
     depends_on:
       postgres: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
       eureka: { condition: service_started }
   notification-service:
-    build: ./backend/notification-service
+    build: ./Backend/notification-service
     ports: ["8086:8086"]
-    environment: { DB_URL: "jdbc:mysql://mysql:3306/notification_db?allowPublicKeyRetrieval=true&useSSL=false", EUREKA_URL: "http://eureka:8761/eureka", RABBIT_HOST: rabbitmq }
+    environment:
+      DB_URL: "jdbc:mysql://mysql:3306/notification_db?allowPublicKeyRetrieval=true&useSSL=false"
+      DB_PASSWORD: "root"
+      EUREKA_URL: "http://eureka:8761/eureka"
+      RABBIT_HOST: rabbitmq
+      USER_MOCK_ENABLED: "false"
+      USER_MOCK_FALLBACK: "false"
+      INTERNAL_API_TOKEN: "${INTERNAL_API_TOKEN:-stayeasy-internal-development-token-change-me}"
     depends_on:
       mysql: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
       eureka: { condition: service_started }
+      user-service: { condition: service_healthy }
   user-service:
-    build: ./backend/user-service
+    build: ./Backend/user-service
     ports: ["8087:8087"]
-    environment: { DB_URL: "postgresql://stayeasy:stayeasy@postgres:5432/user_db", RABBIT_URL: "amqp://guest:guest@rabbitmq:5672", EUREKA_HOST: eureka, EUREKA_INSTANCE_HOST: user-service }
+    environment:
+      DB_URL: "postgresql://stayeasy:stayeasy@postgres:5432/user_db"
+      RABBIT_URL: "amqp://guest:guest@rabbitmq:5672"
+      EUREKA_HOST: eureka
+      EUREKA_INSTANCE_HOST: user-service
+      JWT_SECRET: "${JWT_SECRET:-stayeasy-local-development-secret-change-me}"
+      INTERNAL_API_TOKEN: "${INTERNAL_API_TOKEN:-stayeasy-internal-development-token-change-me}"
     depends_on:
       postgres: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
       eureka: { condition: service_started }
-  reservation-stub:
-    build: ./backend/reservation-stub
-    profiles: ["stub"]
-    ports: ["8082:8082"]
-    environment: { EUREKA_URL: "http://eureka:8761/eureka" }
-    depends_on:
-      eureka: { condition: service_started }
-  mailhog:
-    image: mailhog/mailhog:latest
-    profiles: ["mailhog"]
-    ports: ["1025:1025", "8025:8025"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:8087/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
   frontend:
-    build: ./frontend
+    build: ./Frontend
     ports: ["3000:80"]
     depends_on: [api-gateway]

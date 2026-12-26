@@ -1,0 +1,183 @@
+:host {
+    display: block;
+    --purple-dark: #4a2268;
+    --purple: #6b2f8f;
+    --purple-light: #9b59b6;
+    --teal: #2aa6a6;
+    --teal-dark: #1f8a8a;
+    --text: #3b2a4a;
+    --muted: #7a6a88;
+    --border: #e6d9f0;
+    --bg-soft: #f1e6f7;
+    --red: #c0392b;
+    --yellow: #b7791f;
+}
+
+/* En-tête */
+.page-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 24px;
+}
+.eyebrow {
+    margin: 0 0 6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--purple-light);
+}
+.page-head h1 {
+    margin: 0;
+    font-size: 34px;
+    font-weight: 800;
+    color: var(--purple-dark);
+}
+
+/* Cartes */
+.card {
+    background: #fff;
+    border-radius: 24px;
+    padding: 24px;
+    margin-bottom: 24px;
+    box-shadow: 0 10px 30px rgba(74, 34, 104, 0.08);
+}
+.card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 18px;
+}
+.card h2 {
+    margin: 0 0 4px;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--purple-dark);
+}
+.sub {
+    margin: 0;
+    font-size: 14px;
+    color: var(--muted);
+}
+
+/* Boutons */
+.btn {
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--purple-dark);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 10px 20px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.15s, opacity 0.15s;
+}
+.btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 14px rgba(74, 34, 104, 0.15); }
+.btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.btn-primary {
+    border: none;
+    color: #fff;
+    background: linear-gradient(135deg, var(--purple-dark), var(--purple-light));
+}
+.btn-teal {
+    border: none;
+    color: #fff;
+    background: var(--teal);
+}
+.btn-teal:hover:not(:disabled) { background: var(--teal-dark); }
+.btn-ghost { background: transparent; color: var(--muted); }
+.btn-sm { padding: 6px 14px; font-size: 12px; }
+.btn-teal-outline { color: var(--teal-dark); border-color: var(--teal); }
+.btn-danger { color: var(--red); border-color: #f1c3be; }
+
+/* Messages */
+.notice {
+    padding: 12px 18px;
+    border-radius: 14px;
+    margin-bottom: 20px;
+    font-size: 14px;
+    font-weight: 600;
+}
+.notice-error { background: #fdecea; color: var(--red); }
+.notice-ok { background: #e3f6f5; color: var(--teal-dark); }
+
+/* Formulaire */
+.form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 18px;
+}
+.full { grid-column: 1 / -1; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field label { font-size: 13px; font-weight: 700; color: var(--purple-dark); }
+.field input {
+    font: inherit;
+    font-size: 14px;
+    padding: 11px 14px;
+    border: 1.5px solid var(--border);
+    border-radius: 14px;
+    background: #fff;
+    color: var(--text);
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.field input:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(42, 166, 166, 0.18); }
+.field input.invalid { border-color: var(--red); }
+.err { margin: 0; font-size: 12px; color: var(--red); }
+.form-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+
+/* État vide */
+.empty {
+    padding: 36px 20px;
+    text-align: center;
+    color: var(--muted);
+    background: var(--bg-soft);
+    border: 1px dashed var(--purple-light);
+    border-radius: 16px;
+}
+
+/* Tableau */
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th {
+    text-align: left;
+    padding: 10px 12px;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    border-bottom: 2px solid var(--border);
+}
+td {
+    padding: 12px;
+    color: var(--text);
+    border-bottom: 1px solid #f1e9f6;
+    vertical-align: middle;
+}
+td.strong { font-weight: 700; color: var(--purple-dark); }
+tr:hover td { background: #faf6fd; }
+.row-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* Pastilles de statut */
+.badge {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+}
+.badge.PENDING { background: #fdf3d8; color: var(--yellow); }
+.badge.CONFIRMED { background: #e3f6f5; color: var(--teal-dark); }
+.badge.CANCELLED { background: #fdecea; color: var(--red); }
+
+/* Petits écrans */
+@media (max-width: 640px) {
+    .page-head { flex-direction: column; align-items: flex-start; }
+    .page-head h1 { font-size: 26px; }
+    .card { padding: 18px; border-radius: 20px; }
+    .card-head { flex-direction: column; }
+}

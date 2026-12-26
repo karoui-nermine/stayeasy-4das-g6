@@ -10,11 +10,19 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 
 @RestController
 @RequestMapping("/api/reservations")
 @Tag(name = "Reservations")
 public class ReservationController {
+    @Value("${server.port}")
+    private String port;
+
+    @GetMapping("/port")
+    public String port() {
+        return "Instance sur le port " + port;
+    }
 
     private final ReservationService service;
 
@@ -37,6 +45,11 @@ public class ReservationController {
         return service.findByUser(userId);
     }
 
+    @GetMapping("/upcoming")
+    public boolean hasUpcomingReservations(@RequestParam List<Long> roomIds) {
+        return service.hasUpcomingReservations(roomIds);
+    }
+
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ReservationResponse create(@Valid @RequestBody ReservationRequest request) {
@@ -44,7 +57,8 @@ public class ReservationController {
     }
 
     @PutMapping("/{id}")
-    public ReservationResponse update(@PathVariable Long id, @RequestBody ReservationUpdateRequest request) {
+    public ReservationResponse update(@PathVariable Long id,
+                                      @Valid @RequestBody ReservationUpdateRequest request) {
         return service.update(id, request);
     }
 
@@ -56,5 +70,11 @@ public class ReservationController {
     @PatchMapping("/{id}/cancel")
     public ReservationResponse cancel(@PathVariable Long id) {
         return service.cancel(id);
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable Long id) {
+        service.delete(id);
     }
 }

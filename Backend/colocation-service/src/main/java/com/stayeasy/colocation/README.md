@@ -1,0 +1,167 @@
+# Colocation Service – StayEasy
+
+## 1. Présentation
+
+Le microservice Colocation est chargé de gérer les séjours partagés de la plateforme StayEasy.
+
+Il permet de créer des séjours, consulter les séjours disponibles, gérer les participants et permettre aux utilisateurs de rejoindre un séjour.
+
+Il communique avec les autres microservices à travers deux mécanismes :
+- **OpenFeign** pour la communication synchrone avec Accommodation.
+- **RabbitMQ** pour la communication asynchrone avec Notification.
+
+## 2. Technologies utilisées
+
+| Technologie | Utilisation |
+|---|---|
+| Java | Langage de programmation |
+| Spring Boot | Développement du microservice |
+| Spring Data JPA | Persistance des données |
+| MySQL | Base de données |
+| Spring Cloud Netflix Eureka | Découverte des services |
+| Spring Cloud OpenFeign | Communication synchrone |
+| Spring AMQP | Intégration RabbitMQ |
+| Maven | Gestion des dépendances et compilation |
+
+## 3. Configuration du service
+
+| Paramètre | Valeur |
+|---|---|
+| Nom du service | colocation |
+| Port | 8084 |
+| Base de données | colocation_db |
+| Eureka Server | http://localhost:8761/eureka |
+| RabbitMQ | localhost:5672 |
+| Exchange | stayeasy.events |
+
+Le service est enregistré auprès d'Eureka sous le nom `COLOCATION`.
+
+## 4. Communication avec Accommodation – OpenFeign
+
+### Objectif
+
+Récupérer les informations d'un hébergement depuis le microservice Accommodation lors de la création d'un séjour partagé.
+
+### Client OpenFeign
+
+```java
+@FeignClient(name = "accommodation")
+public interface AccommodationClient {
+
+    @GetMapping("/api/accommodations/{id}")
+    AccommodationDto get(@PathVariable("id") Long id);
+}
+```
+
+### Fonctionnement
+
+1. Le client demande la création d'un séjour partagé.
+2. Colocation reçoit la requête.
+3. `SharedStayService` appelle `AccommodationClient`.
+4. Eureka découvre le service Accommodation.
+5. OpenFeign effectue l'appel HTTP.
+6. Accommodation retourne les informations du logement.
+7. Colocation poursuit la création du séjour.
+
+### Validation
+
+Appel effectué :
+
+```powershell
+Invoke-RestMethod http://localhost:8081/api/accommodations/1
+```
+
+Preuve observée dans les logs :
+
+```text
+[AccommodationClient#get]
+---> GET http://accommodation/api/accommodations/1
+
+[AccommodationClient#get]
+<--- HTTP/1.1 200
+```
+
+**Résultat : VALIDÉ**
+
+La communication synchrone entre Colocation et Accommodation fonctionne avec OpenFeign et Eureka.
+
+## 5. Communication avec Notification – RabbitMQ
+
+### Objectif
+
+Publier un événement lorsqu'un utilisateur rejoint un séjour partagé afin que le microservice Notification puisse générer une notification.
+
+### Configuration RabbitMQ
+
+| Élément | Valeur |
+|---|---|
+| Exchange | stayeasy.events |
+| Type | Topic |
+| Routing key | colocation.joined |
+| Queue destinataire | notification.queue |
+| Format du message | JSON |
+
+### Fonctionnement
+
+1. Un voyageur soumet une demande avec `POST /api/v1/shared-stays/{id}/join-requests`.
+2. L'organisateur approuve la demande avec `PATCH /api/v1/join-requests/{requestId}` et `{"decision":"APPROVE"}`.
+3. Colocation ajoute le membre accepté et met à jour le nombre de participants dans une transaction.
+4. Après l'approbation, `EventPublisher` publie l'événement `colocation.joined`.
+5. RabbitMQ route le message vers `notification.queue`, que Notification consomme.
+6. Notification crée une notification in-app pour le voyageur accepté.
+
+### Exemple de message publié
+
+```json
+{
+  "userId": "user-test-03",
+  "sharedStayId": 1,
+  "title": "Sejour test OpenFeign"
+}
+```
+
+L'événement est désormais publié à l'approbation, et non à la soumission de la demande. La validation de bout en bout de cette nouvelle séquence reste à refaire avec Keycloak, MySQL et RabbitMQ démarrés.
+
+## 6. Endpoints REST
+
+Les endpoints principaux du microservice Colocation comprennent :
+
+| Méthode | Endpoint | Description |
+|---|---|---|
+| GET | `/api/v1/shared-stays` | Lister les séjours ouverts avec filtres et pagination |
+| GET | `/api/v1/shared-stays/mine` | Lister mes séjours |
+| POST / PUT | `/api/v1/shared-stays[/{id}]` | Créer ou modifier un séjour |
+| PATCH | `/api/v1/shared-stays/{id}/status` | Fermer ou annuler un séjour |
+| POST | `/api/v1/shared-stays/{id}/join-requests` | Demander à rejoindre |
+| GET / PATCH / DELETE | `/api/v1/shared-stays/{id}/join-requests`, `/api/v1/join-requests/{requestId}` | Consulter, décider ou annuler une demande |
+| GET / DELETE | `/api/v1/shared-stays/{id}/members`, `/api/v1/shared-stays/{id}/membership` | Lister les membres ou quitter le groupe |
+| GET / POST / PUT / DELETE | `/api/v1/activities` | Gérer les activités |
+| GET / POST / DELETE | `/api/v1/activities/{id}/participants` | Gérer les inscriptions aux activités |
+| GET / POST / PUT / PATCH / DELETE | `/api/v1/votes` | Gérer les votes et leurs statuts |
+| PUT / GET | `/api/v1/votes/{id}/ballot`, `/api/v1/votes/{id}/results` | Voter et consulter les résultats |
+| GET / POST / PUT / DELETE | `/api/v1/feedback` | Gérer les avis |
+| POST | `/api/v1/matching/calculate` | Calculer un score de compatibilité |
+
+Toutes les routes métier requièrent un jeton Keycloak. Les identifiants utilisateur sont lus dans le jeton et ne sont pas acceptés dans les corps de requête.
+
+## 7. Vérification du service
+
+Vérification de l'état du microservice :
+
+```powershell
+Invoke-RestMethod http://localhost:8084/actuator/health
+```
+
+Le service doit retourner :
+
+```json
+{
+  "status": "UP"
+}
+```
+
+Le healthcheck doit être relancé avec MySQL, Eureka et RabbitMQ démarrés pour confirmer l'état d'exécution.
+
+## 8. Conclusion
+
+Les contrats backend sont implémentés. Les tests unitaires passent; le parcours complet avec Keycloak, Accommodation et RabbitMQ doit être rejoué dans l'environnement Docker avant de déclarer le service opérationnel.

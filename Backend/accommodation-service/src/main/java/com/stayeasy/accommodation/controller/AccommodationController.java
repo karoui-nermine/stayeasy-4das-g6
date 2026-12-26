@@ -11,6 +11,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/api/accommodations")
@@ -37,12 +40,15 @@ public class AccommodationController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public AccommodationResponse create(@RequestBody AccommodationRequest request) {
+    public AccommodationResponse create(@Valid @RequestBody AccommodationRequest request) {
         return service.create(request);
     }
 
+    @Operation(summary = "Récupérer un hébergement par ID")
+    @ApiResponse(responseCode = "200", description = "Hébergement trouvé")
+    @ApiResponse(responseCode = "404", description = "Hébergement introuvable")
     @PutMapping("/{id}")
-    public AccommodationResponse update(@PathVariable Long id, @RequestBody AccommodationRequest request) {
+    public AccommodationResponse update(@PathVariable Long id, @Valid @RequestBody AccommodationRequest request) {
         return service.update(id, request);
     }
 
@@ -59,7 +65,7 @@ public class AccommodationController {
 
     @PostMapping("/{id}/rooms")
     @ResponseStatus(HttpStatus.CREATED)
-    public RoomResponse addRoom(@PathVariable Long id, @RequestBody RoomRequest request) {
+    public RoomResponse addRoom(@PathVariable Long id, @Valid @RequestBody RoomRequest request) {
         return roomService.addToAccommodation(id, request);
     }
 }

@@ -1,0 +1,511 @@
+<!-- =====================================================================
+     RUBRIQUE MAINTENANCE : 2 pages reliées par des onglets et des boutons
+     1. Vue d'ensemble          (#maintenance)       : accueil, chiffres clés, étapes illustrées
+     2. Suivi des interventions (#maintenance/suivi) : tableau par statut
+     + fenêtres latérales (signalement, fiche détaillée) et messages
+     Photos : src/assets/maintenance (crédits dans CREDITS.md), affichées par le SCSS (classe .ph + data-photo)
+     ===================================================================== -->
+<div class="mt">
+
+  <!-- ============================== ONGLETS ==============================
+       Le titre « Maintenance » et le fil d'Ariane sont déjà affichés par l'en-tête
+       commun de l'application (app.component.ts) : ici, seulement les 2 onglets. -->
+  <header class="topbar">
+    <nav class="tabs" aria-label="Pages de la rubrique Maintenance">
+      <button type="button" *ngFor="let p of pages" class="tab" [class.active]="view === p.id"
+              [attr.aria-current]="view === p.id ? 'page' : null" [attr.title]="p.sub" (click)="go(p.id)">
+        <mt-icon [name]="p.icon" [size]="16" />
+        <span>{{ p.title }}</span>
+        <em class="tab-count" *ngIf="p.id === 'suivi' && openCount" title="Demandes à traiter">{{ openCount }}</em>
+      </button>
+    </nav>
+  </header>
+
+  <!-- Problème de chargement -->
+  <section class="alert" *ngIf="loadError">
+    <span class="sq tone-red"><mt-icon name="alert" [size]="18" /></span>
+    <div>
+      <b>Impossible de charger les demandes.</b>
+      <p>{{ loadError.message }}</p>
+    </div>
+    <button type="button" class="btn small ghost" (click)="refresh()">Réessayer</button>
+  </section>
+
+  <!-- ======================================================================
+       PAGE 1 · VUE D'ENSEMBLE
+       ====================================================================== -->
+  <ng-container *ngIf="view === 'accueil'">
+
+  <!-- Bandeau d'accueil -->
+  <section class="hero">
+    <span class="ph hero-photo" data-photo="hero" aria-hidden="true"></span>
+    <div class="hero-copy">
+      <span class="chip"><mt-icon name="calendar" [size]="14" /> {{ today }}</span>
+      <h2>Bonjour, {{ auth.username | titlecase }}</h2>
+      <p>
+        Voici l’état des pannes signalées dans les chambres. <b>Signalez un problème</b>,
+        <b>affectez un technicien</b> et suivez chaque réparation jusqu’à ce que la chambre soit de nouveau prête.
+      </p>
+      <div class="hero-actions">
+        <button type="button" class="btn white" (click)="openCreate()"><mt-icon name="plus" [size]="16" /> Signaler un problème</button>
+        <button type="button" class="btn outline" (click)="go('suivi')"><mt-icon name="wrench" [size]="16" /> Suivi des interventions</button>
+      </div>
+    </div>
+
+    <aside class="hero-card" aria-label="Résumé des réparations">
+      <div class="ring-row">
+        <div class="ring">
+          <svg viewBox="0 0 64 64" aria-hidden="true">
+            <circle class="ring-bg" cx="32" cy="32" r="26" />
+            <circle class="ring-fg" cx="32" cy="32" r="26" [attr.stroke-dasharray]="ringDash" />
+          </svg>
+          <span>{{ count('COMPLETED') }}/{{ stats?.total ?? 0 }}</span>
+        </div>
+        <div>
+          <b>Réparations terminées</b>
+          <small><i class="live"></i> {{ resolvedPct }} % des demandes</small>
+        </div>
+      </div>
+      <button type="button" class="hero-status" [class.warn]="urgentOpen" (click)="go('suivi')">
+        <span class="hs-ic"><mt-icon [name]="urgentOpen ? 'alert' : 'check'" [size]="16" /></span>
+        <span>
+          <b>{{ openCount }} demande(s) à traiter</b>
+          <small>{{ urgentOpen ? urgentOpen + ' urgente(s) à prendre en premier' : 'Aucune urgence en attente' }}</small>
+        </span>
+        <mt-icon name="arrow" [size]="15" />
+      </button>
+    </aside>
+  </section>
+
+  <!-- Chiffres clés : un clic ouvre le suivi -->
+  <section class="kpis" aria-label="Chiffres clés">
+    <button type="button" class="kpi tone-{{ statusInfo[s].tone }}" *ngFor="let s of statusOrder" (click)="go('suivi')"
+            [attr.title]="'Voir les demandes « ' + statusInfo[s].label + ' » dans le suivi'">
+      <span class="kpi-top">
+        <span class="sq"><mt-icon [name]="statusInfo[s].icon" [size]="20" /></span>
+        <span class="badge"><i></i>{{ statusBadge[s] }}</span>
+      </span>
+      <strong>{{ count(s) }}</strong>
+      <b>{{ statusInfo[s].label }}</b>
+      <small>{{ statusInfo[s].hint }}</small>
+    </button>
+  </section>
+
+  <!-- Activité récente + indicateurs -->
+  <section class="duo">
+    <article class="box">
+      <header class="box-head">
+        <div><h3>Activité récente</h3><p>Les dernières demandes mises à jour</p></div>
+        <button type="button" class="see-all" (click)="go('suivi')">Tout voir <mt-icon name="arrow" [size]="14" /></button>
+      </header>
+      <ul class="feed" *ngIf="latest.length; else noFeed">
+        <li *ngFor="let m of latest; trackBy: trackById">
+          <button type="button" class="feed-item" (click)="openDetails(m)" title="Ouvrir la fiche">
+            <span class="ph thumb" [attr.data-photo]="typeInfo[m.type].photo" role="img" [attr.aria-label]="typeInfo[m.type].label"></span>
+            <span class="feed-txt">
+              <b>{{ m.title }}</b>
+              <small>{{ roomLabel(m.roomId) }} · {{ typeInfo[m.type].label }} · {{ ago(m.updatedAt ?? m.reportDate) }}</small>
+            </span>
+            <span class="tag tone-{{ statusInfo[m.status].tone }}"><i class="dot"></i>{{ statusInfo[m.status].label }}</span>
+          </button>
+        </li>
+      </ul>
+      <ng-template #noFeed>
+        <div class="empty-state">
+          <span class="sq tone-violet"><mt-icon name="sparkle" [size]="20" /></span>
+          <b>Aucune demande pour l’instant</b>
+          <button type="button" class="btn small primary" (click)="openCreate()"><mt-icon name="plus" [size]="14" /> Signaler un problème</button>
+        </div>
+      </ng-template>
+    </article>
+
+    <article class="box">
+      <header class="box-head">
+        <div><h3>Indicateurs</h3><p>La qualité du service de réparation</p></div>
+      </header>
+      <ul class="metrics">
+        <li>
+          <span class="sq tone-turq"><mt-icon name="clock" [size]="18" /></span>
+          <span><small>Temps moyen de réparation</small><b>{{ duration(stats?.averageResolutionMinutes) }}</b></span>
+        </li>
+        <li>
+          <span class="sq tone-red"><mt-icon name="alert" [size]="18" /></span>
+          <span><small>Urgences ouvertes</small><b>{{ urgentOpen }}</b></span>
+          <span class="badge" [class.tone-red]="urgentOpen" [class.tone-turq]="!urgentOpen"><i></i>{{ urgentOpen ? 'À surveiller' : 'Tout va bien' }}</span>
+        </li>
+        <li>
+          <span class="sq tone-amber"><mt-icon name="user" [size]="18" /></span>
+          <span><small>En attente sans technicien</small><b>{{ unassigned }}</b></span>
+        </li>
+        <li>
+          <span class="sq tone-violet"><mt-icon name="layers" [size]="18" /></span>
+          <span><small>Demandes enregistrées</small><b>{{ stats?.total ?? 0 }}</b></span>
+        </li>
+      </ul>
+    </article>
+  </section>
+
+  <!-- Les 3 étapes, en photos -->
+  <section class="box">
+    <header class="box-head">
+      <div><h3>Comment ça marche</h3><p>Le parcours d’une demande, du signalement à la chambre prête</p></div>
+    </header>
+    <ol class="steps">
+      <li class="step" *ngFor="let st of steps; let i = index">
+        <div class="step-photo">
+          <span class="ph" [attr.data-photo]="st.photo" role="img" [attr.aria-label]="st.alt"></span>
+          <span class="step-n">Étape {{ i + 1 }}</span>
+        </div>
+        <div class="step-body">
+          <span class="sq small tone-{{ st.tone }}"><mt-icon [name]="st.icon" [size]="16" /></span>
+          <b>{{ st.title }}</b>
+          <p>{{ st.text }}</p>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <!-- Les types de pannes, en photos : un clic ouvre le suivi filtré -->
+  <section class="box">
+    <header class="box-head">
+      <div><h3>Demandes par type</h3><p>Cliquez sur un type pour voir ses demandes dans le suivi</p></div>
+    </header>
+    <div class="type-grid">
+      <button type="button" class="type-tile" *ngFor="let t of typeOrder" (click)="showType(t)"
+              [attr.title]="'Voir les demandes « ' + typeInfo[t].label + ' »'">
+        <span class="ph" [attr.data-photo]="typeInfo[t].photo" aria-hidden="true"></span>
+        <span class="type-count">{{ typeCount(t) }}</span>
+        <span class="type-over">
+          <b><mt-icon [name]="typeInfo[t].icon" [size]="15" /> {{ typeInfo[t].label }}</b>
+          <small>{{ typeInfo[t].example }}</small>
+        </span>
+      </button>
+    </div>
+  </section>
+  </ng-container>
+
+  <!-- ======================================================================
+       PAGE 2 · SUIVI DES INTERVENTIONS
+       ====================================================================== -->
+  <ng-container *ngIf="view === 'suivi'">
+  <section class="hero banner">
+    <span class="ph hero-photo" data-photo="technicien" aria-hidden="true"></span>
+    <div class="hero-copy">
+      <button type="button" class="chip as-btn" (click)="go('accueil')"><mt-icon name="back" [size]="14" /> Vue d’ensemble</button>
+      <h2>Faites avancer chaque demande</h2>
+      <p>Une colonne par statut. <b>Glissez une carte</b> vers une autre colonne pour la faire avancer,
+        ou ouvrez sa <b>fiche</b> pour tout voir.</p>
+      <div class="hero-actions">
+        <button type="button" class="btn white" (click)="openCreate()"><mt-icon name="plus" [size]="16" /> Signaler un problème</button>
+        <button type="button" class="btn outline icon-only" (click)="refresh()" [disabled]="loading" title="Actualiser">
+          <mt-icon name="refresh" [size]="16" [class.spin]="loading" />
+        </button>
+      </div>
+    </div>
+    <ul class="banner-stats" aria-label="Chiffres du suivi">
+      <li *ngFor="let s of statusOrder" class="tone-{{ statusInfo[s].tone }}">
+        <span class="sq small"><mt-icon [name]="statusInfo[s].icon" [size]="15" /></span>
+        <span><b>{{ count(s) }}</b><small>{{ statusInfo[s].label }}</small></span>
+      </li>
+    </ul>
+  </section>
+
+  <section class="toolbar">
+    <label class="search">
+      <mt-icon name="search" [size]="16" />
+      <input type="search" [(ngModel)]="search" placeholder="Rechercher : titre, chambre, technicien…" aria-label="Rechercher" />
+    </label>
+    <select [(ngModel)]="typeFilter" aria-label="Filtrer par type">
+      <option value="ALL">Tous les types</option>
+      <option *ngFor="let t of typeOrder" [value]="t">{{ typeInfo[t].label }}</option>
+    </select>
+    <select [(ngModel)]="priorityFilter" aria-label="Filtrer par priorité">
+      <option value="ALL">Toutes priorités</option>
+      <option *ngFor="let p of priorityOrder" [value]="p">{{ priorityInfo[p].label }}</option>
+    </select>
+    <button type="button" class="btn ghost small" *ngIf="hasFilters" (click)="clearFilters()"><mt-icon name="x" [size]="14" /> Effacer les filtres</button>
+  </section>
+
+  <section class="board">
+    <div class="col tone-{{ statusInfo[s].tone }} {{ dropHint(s) }}" *ngFor="let s of statusOrder"
+         [class.over]="dropTarget === s"
+         (dragover)="onDragOver($event, s)" (dragleave)="onDragLeave(s)" (drop)="onDrop($event, s)">
+      <header class="col-head">
+        <span class="sq small"><mt-icon [name]="statusInfo[s].icon" [size]="15" /></span>
+        <span class="col-title">{{ statusInfo[s].label }}</span>
+        <span class="col-count">{{ column(s).length }}</span>
+      </header>
+      <div class="drop-msg" *ngIf="dragged && dragged.status !== s">
+        {{ dropMessage(s) }}
+      </div>
+
+      <article class="card prio-{{ m.priority }}" *ngFor="let m of visible(s); trackBy: trackById"
+               draggable="true" (dragstart)="onDragStart($event, m)" (dragend)="onDragEnd()"
+               [class.busy]="busy.has(m.id)" [class.dragging]="dragged?.id === m.id" (click)="openDetails(m)">
+        <div class="card-top">
+          <span class="ph thumb small" [attr.data-photo]="typeInfo[m.type].photo" role="img" [attr.aria-label]="typeInfo[m.type].label" [attr.title]="typeInfo[m.type].label"></span>
+          <span class="card-id">#{{ m.id }}</span>
+          <span class="room" [attr.title]="roomLabel(m.roomId)"><mt-icon name="bed" [size]="13" /> {{ roomShort(m.roomId) }}</span>
+          <span class="prio" [attr.title]="'Priorité ' + priorityInfo[m.priority].label">{{ priorityInfo[m.priority].label }}</span>
+        </div>
+        <h4>{{ m.title }}</h4>
+        <p class="desc" *ngIf="m.description">{{ m.description }}</p>
+        <div class="card-meta">
+          <span [attr.title]="'Signalé par ' + m.reporterId"><mt-icon name="user" [size]="13" /> {{ m.reporterId }}</span>
+          <span *ngIf="m.assignedTechnicianId; else noTech" class="tech"><mt-icon name="wrench" [size]="13" /> {{ techName(m.assignedTechnicianId) }}</span>
+          <ng-template #noTech><span class="no-tech">Aucun technicien</span></ng-template>
+          <span class="when" [attr.title]="fullDate(m.reportDate)"><mt-icon name="clock" [size]="13" /> {{ ago(m.reportDate) }}</span>
+        </div>
+
+        <div class="card-actions" (click)="$event.stopPropagation()">
+          <ng-container [ngSwitch]="m.status">
+            <ng-container *ngSwitchCase="'PENDING'">
+              <button type="button" class="btn small primary" *ngIf="!m.assignedTechnicianId" (click)="toggleAssign(m)"
+                      [class.open]="assigning === m.id" [attr.aria-expanded]="assigning === m.id" title="Choisir le technicien qui va réparer">
+                <mt-icon name="user" [size]="14" /> Affecter</button>
+              <button type="button" class="btn small primary" *ngIf="m.assignedTechnicianId" (click)="start(m)" [disabled]="busy.has(m.id)">
+                <mt-icon name="play" [size]="14" /> Démarrer</button>
+            </ng-container>
+            <button type="button" *ngSwitchCase="'IN_PROGRESS'" class="btn small success" (click)="complete(m)" [disabled]="busy.has(m.id)">
+              <mt-icon name="check" [size]="14" /> Terminer</button>
+            <span *ngSwitchCase="'COMPLETED'" class="closed-note">Réparée {{ ago(m.completedAt) }}</span>
+            <span *ngSwitchCase="'CANCELLED'" class="closed-note">Clôturée</span>
+          </ng-container>
+          <button type="button" class="btn small ghost" (click)="openDetails(m)"
+                  title="Tout le détail : chambre, étapes, modifier, annuler, supprimer, notifications">Fiche <mt-icon name="arrow" [size]="13" /></button>
+        </div>
+
+        <!-- « Affecter » : choix du technicien directement dans la carte (un clic = affecté) -->
+        <div class="assign-pop" *ngIf="assigning === m.id" (click)="$event.stopPropagation()">
+          <small>Qui va réparer ?</small>
+          <button type="button" class="tech-mini" *ngFor="let t of technicians" (click)="$event.stopPropagation(); quickAssign(m, t.id)" [disabled]="busy.has(m.id)">
+            <span class="avatar">{{ t.name.charAt(0) }}</span>
+            <b>{{ t.name }}</b><small>{{ t.job }}</small>
+          </button>
+        </div>
+      </article>
+
+      <button type="button" class="more" *ngIf="column(s).length > pageSize" (click)="toggleColumn(s)">
+        {{ expanded.has(s) ? 'Réduire' : 'Afficher les ' + (column(s).length - pageSize) + ' autres' }}
+      </button>
+
+      <div class="col-empty" *ngIf="!column(s).length">
+        <span class="sq small"><mt-icon [name]="statusInfo[s].icon" [size]="15" /></span>
+        <ng-container *ngIf="s === 'PENDING' && !hasFilters; else emptyGeneric">
+          <span>Rien à traiter.</span>
+          <button type="button" class="link-btn" (click)="openCreate()">Signaler un problème</button>
+        </ng-container>
+        <ng-template #emptyGeneric><span>{{ hasFilters ? 'Aucun résultat avec ces filtres' : 'Aucune demande' }}</span></ng-template>
+      </div>
+    </div>
+  </section>
+  </ng-container>
+
+  <!-- ============================== FENÊTRE : SIGNALEMENT ============================== -->
+  <div class="scrim" *ngIf="createOpen" (click)="createOpen = false"></div>
+  <aside class="drawer" *ngIf="createOpen" role="dialog" aria-label="Signaler un problème">
+    <header class="drawer-head">
+      <span class="ph head-photo" data-photo="signaler" aria-hidden="true"></span>
+      <div class="head-txt">
+        <span class="chip">Nouvelle demande</span>
+        <h2>Signaler un problème</h2>
+        <p>Trois questions, puis la demande part dans le suivi.</p>
+      </div>
+      <button type="button" class="icon-btn" (click)="createOpen = false" aria-label="Fermer"><mt-icon name="x" [size]="18" /></button>
+    </header>
+
+    <form class="drawer-body" (ngSubmit)="submitCreate()" novalidate>
+      <fieldset>
+        <legend><span class="num">1</span> Quelle chambre ?</legend>
+        <p class="field-hint">Choisissez la chambre où se trouve le problème.</p>
+        <div class="rooms" *ngIf="rooms.length && !manualRoom">
+          <button type="button" *ngFor="let r of rooms" class="room-pick" [class.selected]="form.roomId === r.id" (click)="pickRoom(r)">
+            <span class="room-head"><mt-icon name="bed" [size]="15" /><b>{{ r.number || ('#' + r.id) }}</b></span>
+            <small>{{ r.type || 'Chambre' }} · réf. {{ r.id }}</small>
+            <span class="room-status" [class.busy]="r.status === 'EN_MAINTENANCE'">{{ roomStatus(r.status) }}</span>
+          </button>
+        </div>
+        <p class="warn-box" *ngIf="roomsError && !manualRoom">
+          <mt-icon name="alert" [size]="15" /> La liste des chambres n’a pas pu être chargée. {{ roomsError }}
+        </p>
+        <div class="manual">
+          <button type="button" class="link-btn" (click)="manualRoom = !manualRoom">{{ manualRoom ? '← Revenir à la liste' : 'Saisir le numéro d’identifiant de la chambre' }}</button>
+          <input *ngIf="manualRoom || !rooms.length" type="number" min="1" name="roomId" [(ngModel)]="form.roomId" placeholder="Identifiant de la chambre" />
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="num">2</span> Quel type de problème ?</legend>
+        <div class="types">
+          <button type="button" *ngFor="let t of typeOrder" class="type-pick" [class.selected]="form.type === t" (click)="form.type = t">
+            <span class="type-photo">
+              <span class="ph" [attr.data-photo]="typeInfo[t].photo" aria-hidden="true"></span>
+              <span class="type-check" *ngIf="form.type === t"><mt-icon name="check" [size]="13" [stroke]="3" /></span>
+            </span>
+            <span class="type-txt">
+              <b><mt-icon [name]="typeInfo[t].icon" [size]="14" /> {{ typeInfo[t].label }}</b>
+              <small>{{ typeInfo[t].example }}</small>
+            </span>
+          </button>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend><span class="num">3</span> Décrivez-le</legend>
+        <label class="field">Titre <input name="title" [(ngModel)]="form.title" maxlength="150" placeholder="Ex. Fuite d’eau sous le lavabo" /></label>
+        <label class="field">Description <textarea name="description" [(ngModel)]="form.description" maxlength="1000" rows="3" placeholder="Détails utiles pour le technicien (facultatif)"></textarea></label>
+        <div class="field">Priorité
+          <div class="segmented">
+            <button type="button" *ngFor="let p of priorityOrder" [class.selected]="form.priority === p" class="prio-{{ p }}" (click)="form.priority = p">
+              <b>{{ priorityInfo[p].label }}</b><small>{{ priorityInfo[p].hint }}</small>
+            </button>
+          </div>
+        </div>
+        <label class="field">Signalé par <input name="reporterId" [(ngModel)]="form.reporterId" placeholder="user-01" />
+          <small>Ce client recevra une notification quand la réparation sera terminée.</small></label>
+      </fieldset>
+
+      <div class="what-next">
+        <b><mt-icon name="info" [size]="15" /> Après l’envoi</b>
+        <ol>
+          <li>La demande apparaît dans la colonne <b>« En attente »</b> du suivi.</li>
+          <li>La chambre est marquée <b>en réparation</b>.</li>
+          <li>Un technicien est affecté, puis le client est <b>prévenu</b> à la fin.</li>
+        </ol>
+      </div>
+
+      <p class="form-error" *ngIf="formError"><mt-icon name="alert" [size]="16" /> {{ formError }}</p>
+
+      <footer class="drawer-foot">
+        <button type="button" class="btn ghost" (click)="createOpen = false">Annuler</button>
+        <button type="submit" class="btn primary" [disabled]="submitting">
+          <span class="spinner" *ngIf="submitting"></span> Envoyer la demande <mt-icon name="arrow" [size]="16" />
+        </button>
+      </footer>
+    </form>
+  </aside>
+
+  <!-- ============================== FENÊTRE : FICHE DÉTAILLÉE ============================== -->
+  <div class="scrim" *ngIf="selected" (click)="closeDetails()"></div>
+  <aside class="drawer" *ngIf="selected as m" role="dialog" [attr.aria-label]="'Demande ' + m.id">
+    <header class="drawer-head">
+      <span class="ph head-photo" [attr.data-photo]="typeInfo[m.type].photo" aria-hidden="true"></span>
+      <div class="head-txt">
+        <span class="chip">Demande #{{ m.id }} · {{ typeInfo[m.type].label }} · priorité {{ priorityInfo[m.priority].label | lowercase }}</span>
+        <h2>{{ m.title }}</h2>
+        <span class="tag on-dark tone-{{ statusInfo[m.status].tone }}"><i class="dot"></i>{{ statusInfo[m.status].label }}</span>
+      </div>
+      <button type="button" class="icon-btn" (click)="closeDetails()" aria-label="Fermer"><mt-icon name="x" [size]="18" /></button>
+    </header>
+
+    <div class="drawer-body">
+      <!-- Frise du cycle de vie -->
+      <ol class="stepper">
+        <li [class.on]="reached(m, 'PENDING')"><i></i><b>Signalée</b><small>{{ fullDate(m.reportDate) }}</small></li>
+        <ng-container *ngIf="m.status !== 'CANCELLED'; else cancelledStep">
+          <li [class.on]="reached(m, 'IN_PROGRESS')"><i></i><b>En cours</b><small>{{ m.assignedTechnicianId ? techName(m.assignedTechnicianId) : 'technicien à affecter' }}</small></li>
+          <li [class.on]="reached(m, 'COMPLETED')"><i></i><b>Terminée</b><small>{{ m.completedAt ? fullDate(m.completedAt) : '—' }}</small></li>
+        </ng-container>
+        <ng-template #cancelledStep>
+          <li class="on cancelled"><i></i><b>Annulée</b><small>{{ fullDate(m.updatedAt) }}</small></li>
+        </ng-template>
+      </ol>
+
+      <p class="desc-full" *ngIf="m.description && !editing">{{ m.description }}</p>
+
+      <!-- Chambre -->
+      <div class="panel-card room-card">
+        <div class="panel-title"><span class="sq small tone-violet"><mt-icon name="bed" [size]="15" /></span> Chambre</div>
+        <div *ngIf="details?.room as room; else roomState" class="room-grid">
+          <div><small>Numéro</small><b>{{ room.number || '—' }}</b></div>
+          <div><small>Type</small><b>{{ room.type || '—' }}</b></div>
+          <div><small>État</small><b class="room-status" [class.busy]="room.status === 'EN_MAINTENANCE'">{{ roomStatus(room.status) }}</b></div>
+          <div><small>Hébergement</small><b>#{{ room.accommodationId ?? '—' }}</b></div>
+        </div>
+        <ng-template #roomState>
+          <p class="muted-line" *ngIf="!detailsError">Chargement de la chambre…</p>
+          <p class="warn-box" *ngIf="detailsError"><mt-icon name="alert" [size]="15" /> Informations de la chambre indisponibles. {{ detailsError.message }}</p>
+        </ng-template>
+      </div>
+
+      <!-- Modification -->
+      <div class="panel-card" *ngIf="editing">
+        <div class="panel-title"><span class="sq small tone-violet"><mt-icon name="edit" [size]="15" /></span> Modifier la demande</div>
+        <label class="field">Titre <input name="editTitle" [(ngModel)]="editForm.title" maxlength="150" /></label>
+        <label class="field">Description <textarea name="editDesc" [(ngModel)]="editForm.description" rows="3" maxlength="1000"></textarea></label>
+        <div class="two">
+          <label class="field">Type
+            <select name="editType" [(ngModel)]="editForm.type"><option *ngFor="let t of typeOrder" [value]="t">{{ typeInfo[t].label }}</option></select></label>
+          <label class="field">Priorité
+            <select name="editPrio" [(ngModel)]="editForm.priority"><option *ngFor="let p of priorityOrder" [value]="p">{{ priorityInfo[p].label }}</option></select></label>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="btn ghost small" (click)="editing = false">Annuler</button>
+          <button type="button" class="btn primary small" (click)="saveEdit(m)" [disabled]="busy.has(m.id)">Enregistrer</button>
+        </div>
+      </div>
+
+      <!-- Technicien -->
+      <div class="panel-card" *ngIf="isOpen(m)">
+        <div class="panel-title"><span class="sq small tone-amber"><mt-icon name="user" [size]="15" /></span> Technicien</div>
+        <div class="tech-chips">
+          <button type="button" *ngFor="let t of technicians" class="tech-chip" [class.selected]="technicianId === t.id" (click)="technicianId = t.id">
+            <span class="avatar">{{ t.name.charAt(0) }}</span><span><b>{{ t.name }}</b><small>{{ t.job }} · {{ t.id }}</small></span>
+          </button>
+        </div>
+        <div class="assign-row">
+          <input name="techId" [(ngModel)]="technicianId" placeholder="ou un autre identifiant…" />
+          <button type="button" class="btn primary small" (click)="assign(m, technicianId)" [disabled]="busy.has(m.id)">
+            {{ m.assignedTechnicianId ? 'Changer' : 'Affecter' }}</button>
+        </div>
+        <p class="field-hint" *ngIf="m.assignedTechnicianId">Actuellement : <b>{{ techName(m.assignedTechnicianId) }}</b></p>
+      </div>
+
+      <!-- Actions -->
+      <div class="panel-card">
+        <div class="panel-title"><span class="sq small tone-turq"><mt-icon name="sparkle" [size]="15" /></span> Actions</div>
+        <div class="action-list">
+          <button type="button" class="action" *ngIf="m.status === 'PENDING'" (click)="start(m)" [disabled]="busy.has(m.id)">
+            <span class="a-ic violet"><mt-icon name="play" [size]="16" /></span>
+            <span><b>Démarrer l’intervention</b><small>La demande passe « En cours » (un technicien doit être affecté)</small></span></button>
+          <button type="button" class="action" *ngIf="m.status === 'IN_PROGRESS'" (click)="complete(m)" [disabled]="busy.has(m.id)">
+            <span class="a-ic turq"><mt-icon name="check" [size]="16" /></span>
+            <span><b>Terminer l’intervention</b><small>La chambre redevient disponible et le client est prévenu</small></span></button>
+          <button type="button" class="action" *ngIf="isOpen(m) && !editing" (click)="startEdit(m)">
+            <span class="a-ic"><mt-icon name="edit" [size]="16" /></span>
+            <span><b>Modifier</b><small>Titre, description, type, priorité</small></span></button>
+          <button type="button" class="action" *ngIf="isOpen(m)" (click)="cancel(m)" [disabled]="busy.has(m.id)">
+            <span class="a-ic grey"><mt-icon name="stop" [size]="15" /></span>
+            <span><b>Annuler la demande</b><small>La chambre redevient disponible</small></span></button>
+          <button type="button" class="action danger" (click)="deleteClick(m)" [disabled]="busy.has(m.id)">
+            <span class="a-ic red"><mt-icon name="trash" [size]="16" /></span>
+            <span><b>{{ confirmDelete ? 'Confirmer la suppression ?' : 'Supprimer' }}</b><small>Définitif</small></span></button>
+        </div>
+        <p class="field-hint" *ngIf="!isOpen(m)">Demande clôturée : seules la consultation et la suppression restent possibles.</p>
+      </div>
+
+      <!-- Notifications envoyées au client -->
+      <div class="panel-card inbox">
+        <div class="panel-title"><span class="sq small tone-turq"><mt-icon name="bell" [size]="15" /></span> Notifications envoyées à {{ m.reporterId }}</div>
+        <p class="warn-box" *ngIf="inboxError"><mt-icon name="alert" [size]="15" /> {{ inboxError }}</p>
+        <ul *ngIf="inbox.length; else noInbox">
+          <li *ngFor="let n of inbox.slice(0, 5)">
+            <span class="n-dot"></span>
+            <div><b>{{ n.title || 'Notification' }}</b><p>{{ n.message }}</p><small>{{ fullDate(n.createdAt) }}</small></div>
+          </li>
+        </ul>
+        <ng-template #noInbox><p class="muted-line" *ngIf="!inboxError">Aucune notification pour l’instant. Le client en reçoit une quand l’intervention est terminée.</p></ng-template>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ============================== MESSAGES ============================== -->
+  <div class="toasts" aria-live="polite">
+    <div class="toast {{ t.kind }}" *ngFor="let t of toasts; trackBy: trackById">
+      <mt-icon [name]="t.kind === 'ok' ? 'check' : 'alert'" [size]="16" />
+      <div><b>{{ t.title }}</b><p>{{ t.text }}</p></div>
+      <button type="button" class="toast-link" *ngIf="t.link && view !== 'suivi'" (click)="go('suivi')">
+        Voir dans le suivi <mt-icon name="arrow" [size]="12" /></button>
+    </div>
+  </div>
+</div>
