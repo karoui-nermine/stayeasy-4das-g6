@@ -19,7 +19,7 @@ public interface SharedStayRepository extends JpaRepository<SharedStay, Long> {
 
     Page<SharedStay> findByCreatorIdOrderByStartDateDesc(String creatorId, Pageable pageable);
 
-    @Query("select s from SharedStay s where s.status = 'OPEN' and s.startDate >= :today " +
+    @Query("select s from SharedStay s where s.status = 'OPEN' and s.startDate >= :today and s.creatorId <> :excludedCreatorId " +
             "and (:experienceType is null or upper(s.experienceType) = upper(:experienceType)) " +
             "and (:dateFrom is null or s.endDate >= :dateFrom) " +
             "and (:dateTo is null or s.startDate <= :dateTo)")
@@ -27,5 +27,6 @@ public interface SharedStayRepository extends JpaRepository<SharedStay, Long> {
                                 @Param("dateFrom") LocalDate dateFrom,
                                 @Param("dateTo") LocalDate dateTo,
                                 @Param("today") LocalDate today,
+                                @Param("excludedCreatorId") String excludedCreatorId,
                                 Pageable pageable);
 }

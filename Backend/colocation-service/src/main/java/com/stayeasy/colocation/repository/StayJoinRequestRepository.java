@@ -12,6 +12,7 @@ import java.util.Optional;
 public interface StayJoinRequestRepository extends JpaRepository<StayJoinRequest, Long> {
     List<StayJoinRequest> findBySharedStayIdAndStatusOrderByRequestedAtAsc(Long stayId, String status);
     Optional<StayJoinRequest> findBySharedStayIdAndUserId(Long stayId, String userId);
+    List<StayJoinRequest> findByUserIdAndStatusOrderByRequestedAtDesc(String userId, String status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from StayJoinRequest r where r.id = :id")

@@ -34,7 +34,6 @@ public class SharedStayController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "12") int size) {
-        service.requireTraveler();
         return service.findAll(experienceType, dateFrom, dateTo, page, size);
     }
 
@@ -42,6 +41,17 @@ public class SharedStayController {
     public SharedStayPageResponse mine(@RequestParam(defaultValue = "0") int page,
                                        @RequestParam(defaultValue = "12") int size) {
         return service.findMine(page, size);
+    }
+
+    @GetMapping("/shared-stays/participating")
+    public SharedStayPageResponse participating(@RequestParam(defaultValue = "0") int page,
+                                                @RequestParam(defaultValue = "12") int size) {
+        return service.findParticipating(page, size);
+    }
+
+    @GetMapping("/join-requests/mine")
+    public List<com.stayeasy.colocation.dto.JoinRequestResponse> myJoinRequests() {
+        return service.findMyJoinRequests();
     }
 
     @GetMapping("/shared-stays/{id}")

@@ -1,6 +1,7 @@
 package com.stayeasy.colocation.service;
 
 import com.stayeasy.colocation.client.AccommodationClient;
+import com.stayeasy.colocation.client.UserProfileClient;
 import com.stayeasy.colocation.dto.*;
 import com.stayeasy.colocation.entity.SharedStay;
 import com.stayeasy.colocation.entity.StayJoinRequest;
@@ -14,6 +15,8 @@ import feign.FeignException;
 import feign.RetryableException;
 import feign.codec.DecodeException;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -27,6 +30,10 @@ import java.util.Map;
 
 @Service
 public class SharedStayService {
+    @Autowired(required = false)
+    private UserProfileClient userProfileClient;
+    @Value("${INTERNAL_API_TOKEN:stayeasy-internal-development-token-change-me}")
+    private String internalApiToken;
     private final SharedStayRepository stays;
     private final StayMemberRepository members;
     private final StayJoinRequestRepository joinRequests;
@@ -49,12 +56,14 @@ public class SharedStayService {
     }
 
     public SharedStayPageResponse findAll(String experienceType, LocalDate dateFrom, LocalDate dateTo, int page, int size) {
+        requireColocationUser();
         if (page < 0 || size < 1 || size > 100) throw new BadRequestException("page doit être positif et size doit être entre 1 et 100");
         if (dateFrom != null && dateTo != null && dateFrom.isAfter(dateTo)) throw new BadRequestException("dateFrom doit être antérieure ou égale à dateTo");
         if (experienceType != null && !List.of("NATURE", "BIEN_ETRE", "CULTURE", "AVENTURE", "DETENTE", "AUTRE").contains(experienceType.toUpperCase())) {
             throw new BadRequestException("experienceType invalide");
         }
         Page<SharedStayResponse> result = stays.searchOpen(experienceType, dateFrom, dateTo, LocalDate.now(),
+                currentUser.id(),
                 PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "startDate")))
                 .map(mapper::toResponse);
         SharedStayPageResponse response = new SharedStayPageResponse();
@@ -63,7 +72,7 @@ public class SharedStayService {
         return response;
     }
 
-    public void requireTraveler() { currentUser.requireAnyRole("VOYAGEUR_ETUDIANT"); }
+    public void requireColocationUser() { currentUser.requireAnyRole("VOYAGEUR_ETUDIANT", "PROPRIETAIRE"); }
 
     public SharedStayPageResponse findMine(int page, int size) {
         currentUser.requireAnyRole("VOYAGEUR_ETUDIANT", "PROPRIETAIRE");
@@ -76,14 +85,45 @@ public class SharedStayService {
         return response;
     }
 
-    public SharedStayResponse findById(Long id) { return mapper.toResponse(getEntity(id)); }
+    public SharedStayPageResponse findParticipating(int page, int size) {
+        currentUser.requireAnyRole("VOYAGEUR_ETUDIANT");
+        if (page < 0 || size < 1 || size > 100) throw new BadRequestException("page doit être positif et size doit être entre 1 et 100");
+        String userId = currentUser.id();
+        List<Long> stayIds = members.findByUserIdAndMembershipStatus(userId, "ACCEPTED").stream()
+                .map(StayMember::getSharedStayId).distinct().toList();
+        List<SharedStayResponse> items = stays.findAllById(stayIds).stream()
+                .filter(stay -> !userId.equals(stay.getCreatorId()))
+                .map(this::finishIfEnded)
+                .map(mapper::toResponse)
+                .sorted(java.util.Comparator.comparing(SharedStayResponse::getStartDate,
+                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                .toList();
+        int from = Math.min(page * size, items.size());
+        int to = Math.min(from + size, items.size());
+        SharedStayPageResponse response = new SharedStayPageResponse();
+        response.setItems(items.subList(from, to)); response.setPage(page); response.setSize(size);
+        response.setTotalElements(items.size()); response.setTotalPages((int) Math.ceil((double) items.size() / size));
+        return response;
+    }
+
+    public List<JoinRequestResponse> findMyJoinRequests() {
+        currentUser.requireAnyRole("VOYAGEUR_ETUDIANT");
+        return joinRequests.findByUserIdAndStatusOrderByRequestedAtDesc(currentUser.id(), "PENDING")
+                .stream().map(this::toJoinResponse).toList();
+    }
+
+    public SharedStayResponse findById(Long id) {
+        requireColocationUser();
+        return mapper.toResponse(getEntity(id));
+    }
 
     public List<StayMemberResponse> findMembers(Long id) {
         SharedStay stay = getEntity(id);
         requireMemberOrOrganizer(stay);
         return members.findBySharedStayId(id).stream()
                 .filter(member -> "ACCEPTED".equals(member.getMembershipStatus()))
-                .map(mapper::toResponse).toList();
+                .map(mapper::toResponse)
+                .map(this::addProfileName).toList();
     }
 
     @Transactional
@@ -183,11 +223,12 @@ public class SharedStayService {
             throw new BadRequestException("Filtre status invalide");
         }
         return joinRequests.findBySharedStayIdAndStatusOrderByRequestedAtAsc(id, status)
-                .stream().map(this::toJoinResponse).toList();
+                .stream().map(this::toJoinResponse).map(this::addProfileName).toList();
     }
 
     @Transactional
     public void cancelJoinRequest(Long requestId) {
+        currentUser.requireAnyRole("VOYAGEUR_ETUDIANT");
         StayJoinRequest initial = joinRequests.findById(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Demande d'adhésion introuvable : " + requestId));
         getEntityForUpdate(initial.getSharedStayId());
@@ -237,6 +278,7 @@ public class SharedStayService {
 
     @Transactional
     public void leave(Long id) {
+        currentUser.requireAnyRole("VOYAGEUR_ETUDIANT");
         String userId = currentUser.id();
         SharedStay stay = getEntityForUpdate(id);
         if (stay.getCreatorId().equals(userId)) throw new ConflictException("L'organisateur doit fermer ou annuler le séjour");
@@ -258,21 +300,35 @@ public class SharedStayService {
         AccommodationDto accommodation = fetchAccommodation(stay.getAccommodationId());
         if (accommodation.getPricePerNight() == null) throw new BadGatewayException("Accommodation n'a pas retourné le prix par nuit");
         List<String> preferences = request.getPreferences() == null ? List.of() : request.getPreferences();
+        boolean preferenceProvided = !preferences.isEmpty();
+        boolean budgetProvided = request.getBudgetMax() != null;
+        if (!preferenceProvided && !budgetProvided) {
+            throw new BadRequestException("Choisissez au moins une préférence ou renseignez votre budget");
+        }
         boolean experienceMatches = preferences.stream().anyMatch(p -> p.equalsIgnoreCase(stay.getExperienceType()));
         int capacity = stay.getMaxParticipants() == null ? 0 : stay.getMaxParticipants();
         double estimatedPricePerTraveler = capacity > 0
                 ? accommodation.getPricePerNight().doubleValue() / capacity
                 : Double.POSITIVE_INFINITY;
-        boolean budgetProvided = request.getBudgetMax() != null;
-        boolean budgetMatches = budgetProvided && request.getBudgetMax() >= estimatedPricePerTraveler;
-        int score = (experienceMatches ? 60 : 0) + (budgetMatches ? 40 : 0);
+        double budgetFit = !budgetProvided ? 0 : estimatedPricePerTraveler <= 0 ? 100
+                : Math.min(100, request.getBudgetMax() / estimatedPricePerTraveler * 100);
+        double weightedScore;
+        if (preferenceProvided && budgetProvided) {
+            weightedScore = (experienceMatches ? 60 : 0) + budgetFit * 0.40;
+        } else if (preferenceProvided) {
+            weightedScore = experienceMatches ? 100 : 0;
+        } else {
+            weightedScore = budgetFit;
+        }
+        int score = (int) Math.round(Math.max(0, Math.min(100, weightedScore)));
         List<String> reasons = new java.util.ArrayList<>();
-        reasons.add(experienceMatches ? "Le type de séjour correspond à vos envies" : "Le type de séjour ne correspond pas à vos envies sélectionnées");
-        reasons.add(!budgetProvided
-                ? String.format(java.util.Locale.FRANCE, "Budget non renseigné (environ %.2f TND/personne/nuit)", estimatedPricePerTraveler)
-                : budgetMatches
-                    ? String.format(java.util.Locale.FRANCE, "Budget adapté (environ %.2f TND/personne/nuit)", estimatedPricePerTraveler)
-                    : String.format(java.util.Locale.FRANCE, "Budget dépassé (environ %.2f TND/personne/nuit)", estimatedPricePerTraveler));
+        if (preferenceProvided) reasons.add(experienceMatches
+                ? "Le type de séjour correspond à vos envies (60 % du score)"
+                : "Le type de séjour ne correspond à aucune envie sélectionnée (0 % sur ce critère)");
+        if (budgetProvided) reasons.add(String.format(java.util.Locale.FRANCE,
+                budgetFit >= 100 ? "Budget adapté : environ %.2f TND/personne/nuit (40 %% du score)"
+                        : "Budget partiellement adapté : environ %.2f TND/personne/nuit (score réduit au prorata)",
+                estimatedPricePerTraveler));
         MatchResponse response = new MatchResponse();
         response.setSharedStayId(stay.getId());
         response.setScore(score);
@@ -287,9 +343,11 @@ public class SharedStayService {
                 .orElseThrow(() -> new ForbiddenException("Vous n'êtes pas membre de ce séjour"));
     }
     public void requireOrganizer(SharedStay stay) {
+        currentUser.requireAnyRole("VOYAGEUR_ETUDIANT", "PROPRIETAIRE");
         if (!stay.getCreatorId().equals(currentUser.id())) throw new ForbiddenException("Seul l'organisateur peut effectuer cette action");
     }
     public void requireMemberOrOrganizer(SharedStay stay) {
+        currentUser.requireAnyRole("VOYAGEUR_ETUDIANT", "PROPRIETAIRE");
         if (!stay.getCreatorId().equals(currentUser.id()) &&
                 !members.existsBySharedStayIdAndUserIdAndMembershipStatus(stay.getId(), currentUser.id(), "ACCEPTED")) {
             throw new ForbiddenException("Rejoignez ce séjour pour accéder à ses détails privés");
@@ -353,6 +411,31 @@ public class SharedStayService {
         response.setUserId(request.getUserId()); response.setStatus(request.getStatus());
         response.setRequestedAt(request.getRequestedAt()); response.setDecidedAt(request.getDecidedAt());
         return response;
+    }
+    private StayMemberResponse addProfileName(StayMemberResponse response) {
+        UserProfileDto profile = findUserProfile(response.getUserId());
+        if (profile != null) {
+            response.setFirstName(profile.getPrenom()); response.setLastName(profile.getNom());
+            response.setDisplayName(displayName(profile.getPrenom(), profile.getNom(), response.getUserId()));
+        }
+        return response;
+    }
+    private JoinRequestResponse addProfileName(JoinRequestResponse response) {
+        UserProfileDto profile = findUserProfile(response.getUserId());
+        if (profile != null) {
+            response.setFirstName(profile.getPrenom()); response.setLastName(profile.getNom());
+            response.setDisplayName(displayName(profile.getPrenom(), profile.getNom(), response.getUserId()));
+        }
+        return response;
+    }
+    private UserProfileDto findUserProfile(String userId) {
+        if (userProfileClient == null || userId == null || userId.isBlank()) return null;
+        try { return userProfileClient.getUser(userId, internalApiToken); }
+        catch (Exception ignored) { return null; }
+    }
+    private String displayName(String firstName, String lastName, String fallback) {
+        String name = ((firstName == null ? "" : firstName.trim()) + " " + (lastName == null ? "" : lastName.trim())).trim();
+        return name.isBlank() ? fallback : name;
     }
     private AccommodationDto fetchAccommodation(Long id) {
         try { return accommodationClient.get(id); }
