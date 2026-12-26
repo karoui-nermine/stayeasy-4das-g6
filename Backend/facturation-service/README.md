@@ -331,3 +331,134 @@ curl http://localhost:9000/api/invoices/reservation/200
 - **Simulation du microservice `Reservation`** : pour préserver l'indépendance du module et éviter de modifier le microservice `reservation-service` principal, les appels synchrones OpenFeign (`Scénario 1`) s'appuient sur le stub `reservation-stub` (données en mémoire non persistées, réinitialisées au redémarrage), et les événements `reservation.confirmed` (`Scénario 2`) sont testés via l'endpoint de simulation ou l'interface RabbitMQ.
 - **Paiement simulé** : les endpoints `/pay` et `/verify` simulent la confirmation de paiement sans appel réel à un prestataire externe (Flouci / Stripe).
 - **Sécurité Gateway sur `/api/invoices/**`** : la route `/api/invoices/**` est ouverte (`permitAll`) dans `SecurityConfig` de l'API Gateway afin de permettre les tests directs sur `http://localhost:9000/api/invoices` sans jeton Keycloak.
+
+
+---
+
+## 9. Règles métier complémentaires
+
+1. **Numérotation automatique séquentielle (`INV-ANNEE-0001`)** :
+   - Gérée par `InvoiceNumberGenerator` et la table `invoice_sequence` avec verrouillage pessimiste (`PESSIMISTIC_WRITE`) par année pour éviter tout doublon même en cas de créations simultanées.
+2. **Calcul complet des montants** :
+   - `subtotal` = somme des `line_total` (`quantity * unit_price`).
+   - `discount_amount` = remise fixe ou calculée depuis `discountPercent` (jamais supérieure au sous-total).
+   - `tax_amount` = `(subtotal - discount_amount) * app.invoice.tax-rate` (défaut `0.19`).
+   - `total_amount` = `subtotal - discount_amount + tax_amount` (arrondi `BigDecimal` à 2 décimales `HALF_UP`, recalculé à chaque opération sur les lignes).
+3. **Cycle de vie, échéance et annulation** :
+   - `due_date` calculée par défaut à `created_at + app.invoice.due-days` (défaut `7` jours).
+   - Transitions autorisées : `ISSUED` → `PAID` ou `ISSUED` → `CANCELLED` uniquement. `PAID` et `CANCELLED` sont définitifs (`409 Conflict` sinon).
+   - Annulation via `POST /api/invoices/{id}/cancel` avec `{ "reason": "..." }` obligatoire (`cancelled_at`, `cancel_reason`).
+   - Suppression physique (`DELETE /api/invoices/{id}`) refusée avec `409 Conflict` si la facture est `PAID` ou `CANCELLED`.
+   - Verrouillage optimiste (`@Version`) sur `invoice` pour détecter les modifications concurrentes (`409 Conflict`).
+4. **Recherche, filtres et pagination** :
+   - `GET /api/invoices` accepte `status`, `ownerId`, `userId`, `from`, `to`, `minAmount`, `maxAmount`, `page` (défaut `0`), `size` (défaut `10`, max `100`), `sort` (défaut `createdAt,desc`).
+5. **Statistiques agrégées** :
+   - `GET /api/invoices/stats?ownerId=...&from=...&to=...` calculé via requêtes d'agrégation JPA (`countByStatus`, `totalBilled`, `totalPaid`, `totalUnpaid`, `totalByMonth`).
+6. **Règles d'accès par acteur** :
+   - Chaque appel exige un jeton Keycloak valide (signature, émetteur, expiration), sauf `/actuator/health` et le webhook Mollie. L'identité vient du jeton (`JwtIdentityProvider`), jamais d'un en-tête `X-User-…`.
+   - `VOYAGEUR_ETUDIANT` : lecture, PDF, statistiques et paiement Mollie de ses propres factures (identifiant Keycloak, ou e-mail vérifié). `PROPRIETAIRE` et `ADMIN` : toutes les factures et la gestion. Autres rôles : `403`. Sans jeton : `401`.
+   - **Codes promo** : `GET`/`POST /api/invoices/promo-codes` et `PATCH /api/invoices/promo-codes/{code}` (`{"active": false}`), réservés à `PROPRIETAIRE` et `ADMIN` ; `POST` (`{"code": "NOEL10"}`) et `DELETE /api/invoices/{id}/promo-code` pour appliquer ou retirer un code sur une facture `ISSUED`. Un code par facture, une utilisation par visiteur, rendue si la facture est annulée.
+7. **Réaction à `reservation.cancelled`** :
+   - Une facture `ISSUED` passe à `CANCELLED` avec le motif `RESERVATION_CANCELLED`.
+   - Une facture `PAID` reste `PAID` et reçoit `refund_required=true`. Traitement idempotent sans publication d'événement en retour.
+
+### Colonnes ajoutées à `invoice` (et table `invoice_sequence`)
+- `invoice` : `version`, `subtotal`, `discount_amount`, `tax_amount`, `due_date`, `cancelled_at`, `cancel_reason`, `refund_required`.
+- `invoice_sequence` : `year` (PK), `next_value`.
+
+### Exemples `curl.exe` (PowerShell)
+
+```powershell
+# 1 & 2. Créer une facture avec remise 10% (taxe 19% calculée automatiquement)
+curl.exe -X POST http://localhost:9000/api/invoices -H "Content-Type: application/json" -d '{\"userId\":\"u1\",\"ownerId\":\"o1\",\"customerName\":\"Lina\",\"discountPercent\":10,\"lines\":[{\"description\":\"Séjour\",\"quantity\":2,\"unitPrice\":100.00}]}'
+
+# 3. Annuler avec motif obligatoire
+curl.exe -X POST http://localhost:9000/api/invoices/1/cancel -H "Content-Type: application/json" -d '{\"reason\":\"Changement de programme\"}'
+
+# 4. Recherche paginée et filtrée
+curl.exe "http://localhost:9000/api/invoices?status=ISSUED&minAmount=100&page=0&size=5&sort=totalAmount,desc"
+
+# 5. Statistiques
+curl.exe "http://localhost:9000/api/invoices/stats?ownerId=o1"
+
+# 6. Accès par acteur (jeton Keycloak obligatoire, pour tous les exemples ci-dessus aussi)
+curl.exe -H "Authorization: Bearer <jeton>" "http://localhost:9000/api/invoices"
+```
+
+
+---
+
+## 10. Résilience, PDF, Idempotence, Lignes automatiques & Bonus
+
+1. **Résilience OpenFeign (Resilience4j)** :
+   - `ReservationGateway` applique `@Retry(name = "reservationClient")` (3 tentatives avec backoff exponentiel) et `@CircuitBreaker(name = "reservationClient")` sur `ReservationClient`.
+   - Les `404` ne sont jamais retentés et n'ouvrent pas le circuit breaker. En cas d'ouverture ou d'erreur réseau/5xx, le fallback renvoie `503 Service Unavailable`.
+2. **Résilience RabbitMQ (DLQ)** :
+   - `facturation.queue` est configurée avec `x-dead-letter-exchange=stayeasy.events.dlx` et `x-dead-letter-routing-key=reservation.confirmed.dlq`.
+   - 3 tentatives avec délai croissant ; les messages invalides (JSON incorrect ou champs manquants) partent directement dans `reservation.confirmed.dlq`.
+   - Endpoints admin : `GET /api/invoices/admin/dead-letters` et `POST /api/invoices/admin/dead-letters/requeue` (réservés à `PROPRIETAIRE` ou `ADMIN`).
+3. **Export PDF** :
+   - `GET /api/invoices/{id}/pdf` génère un PDF (`application/pdf`, `Content-Disposition: attachment; filename="facture-<num>.pdf"`) avec filigrane/mention `PAYÉE` ou `ANNULÉE`.
+4. **Idempotence (`Idempotency-Key`)** :
+   - `POST /api/invoices` accepte l'en-tête optionnel `Idempotency-Key` stocké dans `invoice.idempotency_key` (unique). Un second appel avec la même clé renvoie `200 OK` avec la facture existante.
+5. **Lignes automatiques `FEE` et `TAX`** :
+   - `invoice_line.line_type` (`ITEM`, `FEE`, `TAX`). Les lignes `FEE` et `TAX` sont régénérées automatiquement à chaque modification des lignes `ITEM`, sans double comptage ni modification manuelle possible.
+6. **Validations avancées & Bonus** :
+   - `app.invoice.max-lines` (défaut `20`), `app.invoice.allowed-currencies` (défaut `TND`), refus de deux lignes `ITEM` identiques (`409`).
+   - `POST /api/invoices/{id}/duplicate` et `POST /api/invoices/{id}/mark-sent` (`invoice.sent_at`).
+
+### Commandes `curl.exe` de test (PowerShell)
+
+```powershell
+# Idempotence : 1er appel -> 201, 2e appel -> 200 (même facture)
+curl.exe -i -X POST http://localhost:9000/api/invoices -H "Content-Type: application/json" -H "Idempotency-Key: key-123" -d '{\"userId\":\"u1\",\"ownerId\":\"o1\",\"customerName\":\"Lina\",\"lines\":[{\"description\":\"Séjour\",\"quantity\":2,\"unitPrice\":100.00}]}'
+
+# Export PDF
+curl.exe -o facture-1.pdf http://localhost:9000/api/invoices/1/pdf
+
+# Bonus : dupliquer et marquer comme envoyée
+curl.exe -X POST http://localhost:9000/api/invoices/1/duplicate
+curl.exe -X POST http://localhost:9000/api/invoices/1/mark-sent
+
+# Provoquer le Circuit Breaker (503) en arrêtant reservation-stub
+wsl -d Ubuntu-24.04 -- bash -lc "cd '/mnt/d/tlechargements/StayEasy_Microservices_Layered (1)/stayeasy' && docker compose stop reservation-stub"
+curl.exe -i -X POST http://localhost:9000/api/invoices/from-reservation/3
+
+# DLQ RabbitMQ (visible aussi dans http://localhost:15672 -> Queues -> reservation.confirmed.dlq)
+curl.exe http://localhost:9000/api/invoices/admin/dead-letters
+curl.exe -X POST http://localhost:9000/api/invoices/admin/dead-letters/requeue
+```
+
+
+---
+
+## 11. Annulation automatique des factures impayées & Email client
+
+1. **Délai de paiement configurable (`app.invoice.payment-delay`, défaut `48h`, `2m` en démo)** :
+   - À l'émission (`POST /api/invoices`, OpenFeign ou RabbitMQ), `due_date = created_at + payment-delay`. Si `dueDate` est fourni dans la requête, il est conservé (refusé `400` s'il est dans le passé).
+2. **Job planifié (`OverdueInvoiceScheduler`, intervalle `app.invoice.overdue-check-interval`, défaut `5m`)** :
+   - Recherche les factures `ISSUED` dont `due_date` est dépassée.
+   - Si `gateway_payment_ref` est présent, vérifie d'abord Mollie (`GET /payments/{id}`) : si `"paid"` et montant/devise/numéro concordent, la facture passe à `PAID` sans annulation ni email ; si Mollie est indisponible, l'annulation est reportée au passage suivant.
+   - Sinon, la facture passe à `CANCELLED` (`cancel_reason=NON_PAYEE`, `cancelled_at` renseigné) et un email français (HTML + texte) est envoyé via Spring Mail (`3` tentatives max, `cancellation_mail_sent_at`, `cancellation_mail_attempts`).
+3. **Configuration Gmail (mot de passe d'application)** :
+   - Activer la **validation en deux étapes** sur votre compte Google, puis créer un **mot de passe d'application** de 16 caractères et le renseigner dans `.env` (`MAIL_PASSWORD=...`, `MAIL_USERNAME=...`, `MAIL_FROM=...`, `APP_MAIL_ENABLED=true`).
+   - Optionnel : `APP_MAIL_TEST_RECIPIENT` redirige tous les emails vers une adresse de test.
+   - Optionnel : profil `mailhog` dans `docker-compose.yml` (`SMTP 1025`, UI `http://localhost:8025`).
+
+### Commandes `curl.exe` de test (PowerShell)
+
+```powershell
+# 1. Tester la configuration SMTP
+curl.exe -X POST "http://localhost:9000/api/invoices/admin/send-test-mail?to=test@example.com"
+
+# 2. Créer une facture avec customerEmail et une échéance courte (dans 5 secondes)
+$due = (Get-Date).AddSeconds(5).ToString("yyyy-MM-ddTHH:mm:ss")
+curl.exe -X POST http://localhost:9000/api/invoices -H "Content-Type: application/json" -d "{\"userId\":\"u1\",\"ownerId\":\"o1\",\"customerName\":\"Lina\",\"customerEmail\":\"client@example.com\",\"dueDate\":\"$due\",\"lines\":[{\"description\":\"Séjour\",\"quantity\":1,\"unitPrice\":100.00}]}"
+
+# 3. Attendre 6 secondes puis déclencher manuellement le contrôle d'échéance
+Start-Sleep -Seconds 6
+curl.exe -X POST http://localhost:9000/api/invoices/admin/run-overdue-check
+
+# 4. Vérifier que la facture est passée à CANCELLED (NON_PAYEE)
+curl.exe "http://localhost:9000/api/invoices?status=CANCELLED"
+```
