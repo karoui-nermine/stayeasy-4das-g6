@@ -37,6 +37,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
@@ -450,6 +451,31 @@ class InvoiceServiceTest {
         assertEquals(3, pending.getCancellationMailAttempts());
         assertNull(pending.getCancellationMailSentAt());
         verify(mailService, times(3)).sendCancellationEmail(pending);
+    }
+
+    /** Message exact de reservation-service (ReservationMapper.toEvent). */
+    @Test
+    void reservationRequestedMessageCreatesTheInvoiceOfTheGuest() {
+        Map<String, Object> message = new HashMap<>();
+        message.put("eventId", "reservation-12-pending");
+        message.put("reservationId", 12);
+        message.put("userId", "5");
+        message.put("ownerId", "7");
+        message.put("roomId", 3);
+        message.put("customerName", "Lina");
+        message.put("roomLabel", "Chambre 3");
+        message.put("nights", 2);
+        message.put("totalAmount", 240.0);
+        message.put("currency", "TND");
+        message.put("expiresAt", "2026-12-26T10:15:30.123456");
+        when(repository.save(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+        when(customerDirectory.findEmail("5")).thenReturn("lina@example.com");
+
+        new ReservationListener(service).on(message, "reservation.requested");
+
+        verify(repository).save(argThat((Invoice i) -> i.getReservationId() == 12L && i.getUserId().equals("5")
+                && i.getOwnerId().equals("7") && i.getCustomerEmail().equals("lina@example.com")
+                && i.getStatus() == InvoiceStatus.ISSUED));
     }
 
     /** reservation-service écoute invoice.paid et invoice.failed et exige un reservationId. */
