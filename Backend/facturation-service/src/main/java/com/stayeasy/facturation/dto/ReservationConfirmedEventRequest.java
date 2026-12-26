@@ -1,6 +1,7 @@
 package com.stayeasy.facturation.dto;
 
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
@@ -31,5 +32,7 @@ public class ReservationConfirmedEventRequest {
     private LocalDate endDate;
 
     private String customerName;
+    @Email(message = "Format d'adresse email invalide")
+    private String customerEmail;
     private String ownerId;
 }
