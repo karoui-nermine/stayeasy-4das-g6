@@ -1,0 +1,30 @@
+:host{display:grid;gap:20px}
+:host>*{min-width:0}
+.chart{border:1px solid var(--line);border-radius:18px;padding:22px;background:#fff;box-shadow:0 6px 22px #4a276612}
+.chart h3{position:relative;margin:0 0 3px;padding-left:13px;font-size:17px;color:var(--violet)}
+.chart h3::before{content:"";position:absolute;left:0;top:3px;bottom:3px;width:4px;border-radius:2px;background:var(--turq)}
+.chart p{margin:0 0 18px;padding-left:13px;font-size:13px;color:var(--text-soft)}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:18px}
+label{display:grid;gap:6px;align-content:start;font-size:12px;font-weight:600;color:var(--text-soft)}
+input,select{width:100%;border:1px solid #cfc0da;border-radius:12px;padding:10px 12px;font:inherit;font-size:13px;color:var(--ink);background:#fff}
+.code:not(:placeholder-shown){text-transform:uppercase}
+.btn{border:1px solid var(--line);background:#fff;color:var(--violet);border-radius:12px;padding:7px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn:hover:not(:disabled){background:var(--orchid-soft)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--turq);outline-offset:2px}
+.table-wrap{border-radius:14px}
+th{white-space:nowrap;padding:13px 10px;font-size:11px;background:var(--orchid-soft);color:var(--violet)}
+td{padding:13px 10px;color:var(--ink);white-space:nowrap}
+.wrap span{display:block}
+.end{text-align:right}
+tbody tr:last-child td{border-bottom:0}
+.ticket{display:inline-block;padding:5px 12px;border:1px dashed #9b5fb0;border-radius:8px;background:#faf7fc;color:var(--violet);letter-spacing:.6px}
+.meter{height:6px;width:70px;margin-top:6px;border-radius:3px;background:#cdf1e9;overflow:hidden}
+.meter i{display:block;height:100%;background:#00b894}
+.tag{display:block;width:fit-content;margin-top:7px;padding:4px 10px;border-radius:20px;font-size:12px;font-weight:700;background:var(--orchid-soft);color:var(--violet)}
+.tag.ACTIVE{background:var(--turq-soft);color:#14595a}
+.tag.EXPIRED,.tag.EXHAUSTED,.tag.DISABLED{background:#fdecef;color:#a1264a}
+.error,.ok{margin:0;padding:12px 16px;border-radius:12px;font-size:14px}
+.error{background:#fdecef;color:#a1264a}
+.ok{background:var(--turq-soft);color:#14595a}
+@media(max-width:560px){.chart{padding:16px}}
