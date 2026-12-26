@@ -5,7 +5,7 @@ import { InvoicesService, PromoCode } from './invoices.service';
 /** Onglet du propriétaire : créer des codes promo, suivre leurs utilisations, les activer ou les désactiver. */
 @Component({
   selector: 'app-promo-codes', standalone: true, imports: [FormsModule],
-  templateUrl: './promo-codes.component.html', styleUrl: './promo-codes.component.css'
+  templateUrl: './promo-codes.component.html', styleUrls: ['./invoices-shared.css', './promo-codes.component.css']
 })
 export class PromoCodesComponent implements OnInit {
   codes: PromoCode[] | null = null; busy = false; error = ''; info = '';

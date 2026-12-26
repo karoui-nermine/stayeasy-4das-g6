@@ -6,7 +6,7 @@
   </svg>
   <div class="banner-text">
     @if (view!=='home') { <button type="button" class="banner-back" (click)="goHome()"><app-icon name="back" [size]="16"/>Vue d'ensemble</button> }
-    <h1>{{head.title}}</h1><p>{{head.text}}</p>
+    <h2>{{head.title}}</h2><p>{{head.text}}</p>
     @if (view==='home' || view==='list') {
       <div class="banner-actions">
         @if (guest) { <button type="button" class="welcome-btn" (click)="backToList('ISSUED')"><app-icon name="card"/>Voir ce que je dois payer</button> }

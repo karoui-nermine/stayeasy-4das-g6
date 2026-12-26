@@ -10,7 +10,7 @@ const RADIUS = 70, CIRCUMFERENCE = 2 * Math.PI * RADIUS, GAP = 2, MAX_VISITORS =
 /** Statistiques de facturation : chiffres clés, anneau, histogramme et barres par visiteur (SVG et CSS). */
 @Component({
   selector: 'app-invoice-stats', standalone: true, imports: [FormsModule],
-  templateUrl: './invoice-stats.component.html', styleUrl: './invoice-stats.component.css'
+  templateUrl: './invoice-stats.component.html', styleUrls: ['./invoices-shared.css', './invoice-stats.component.css']
 })
 export class InvoiceStatsComponent implements OnInit {
   @Output() openInvoice = new EventEmitter<number>();

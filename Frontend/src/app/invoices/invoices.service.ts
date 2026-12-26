@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpErrorResponse, HttpParams, HttpResponse } from '@angular/common/http';
 import { firstValueFrom, Observable } from 'rxjs';
-import { API_BASE } from '../api.service';
+import { API_BASE_URL as API_BASE } from '../config';
 import { AuthService } from '../auth.service';
 
 export type InvoiceStatus = 'ISSUED' | 'PAID' | 'CANCELLED';
@@ -62,7 +62,7 @@ export class InvoicesService {
   }
   get(id: number): Promise<Invoice> { return this.run(() => this.http.get<Invoice>(`${this.url}/${id}`)); }
   create(body: unknown, key: string): Promise<HttpResponse<Invoice>> {
-    return this.run(() => this.http.post<Invoice>(this.url, body, { headers: { 'Idempotency-Key': key }, observe: 'response' }));
+    return this.run(() => this.http.post<Invoice>(this.url, body, { params: { idempotencyKey: key }, observe: 'response' }));
   }
   update(id: number, body: unknown): Promise<Invoice> { return this.run(() => this.http.put<Invoice>(`${this.url}/${id}`, body)); }
   remove(id: number): Promise<void> { return this.run(() => this.http.delete<void>(`${this.url}/${id}`)); }

@@ -1,8 +1,9 @@
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, OnInit } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../auth.service';
-import { IconComponent, IconName } from '../icon.component';
+import { PromotionService } from '../promotion.service';
+import { IconComponent, IconName } from './icon.component';
 import { Dashboard, DeadLetters, Invoice, InvoiceLine, InvoicesService, InvoiceStatus, LineInput, OnlinePayment, Reservation } from './invoices.service';
 import { InvoiceStatsComponent } from './invoice-stats.component';
 import { PromoCodesComponent } from './promo-codes.component';
@@ -16,11 +17,11 @@ const LAST_PAYMENT = 'stayeasy.lastMolliePayment';
 
 @Component({
   selector: 'app-invoices', standalone: true, imports: [FormsModule, NgTemplateOutlet, IconComponent, InvoiceStatsComponent, PromoCodesComponent],
-  templateUrl: './invoices.component.html', styleUrl: './invoices.component.css'
+  templateUrl: './invoices.component.html', styleUrls: ['./invoices-shared.css', './invoices.component.css']
 })
 export class InvoicesComponent implements OnInit {
   /** Vrai quand Mollie vient de renvoyer l'utilisateur sur /payment-return. */
-  @Input() paymentReturn = false;
+  readonly paymentReturn = window.location.pathname === '/payment-return';
 
   view: View = 'home'; busy = false; error = ''; info = '';
   confirmation: { text: string; run: () => Promise<void> } | null = null;
@@ -47,12 +48,13 @@ export class InvoicesComponent implements OnInit {
   testMail = ''; dead: DeadLetters | null = null;
 
   readonly guest: boolean;
-  constructor(private api: InvoicesService, private auth: AuthService) { this.guest = api.guest; }
+  constructor(private api: InvoicesService, private auth: AuthService, private promotions: PromotionService) { this.guest = api.guest; }
 
   async ngOnInit(): Promise<void> {
     if (this.paymentReturn) this.returnPaymentId = localStorage.getItem(LAST_PAYMENT) ?? '';
     await this.load();
     if (this.returnPaymentId) await this.verify(this.returnPaymentId); // retour de Mollie : vérification immédiate
+    if (this.paymentReturn) window.history.replaceState(null, '', '/'); // une seule vérification automatique
   }
 
   // --- Outils communs ---
@@ -148,7 +150,8 @@ export class InvoicesComponent implements OnInit {
   private show(invoice: Invoice): void {
     if (this.invoice?.id !== invoice.id) {
       this.payment = null; this.newLine = this.emptyLine(); this.discount = { type: 'percent', value: null };
-      this.paymentRef = ''; this.cancelReason = ''; this.promoCode = '';
+      this.paymentRef = ''; this.cancelReason = '';
+      this.promoCode = this.promotions.currentReward?.code ?? ''; // code gagné à la roue des escapades
     }
     this.invoice = invoice; this.editedLine = null; this.view = 'detail'; this.confirmation = null;
   }
@@ -177,6 +180,7 @@ export class InvoicesComponent implements OnInit {
   applyPromoCode(): Promise<void> {
     return this.run(async () => {
       const i = await this.api.applyPromoCode(this.invoice!.id, this.promoCode);
+      this.promotions.consume(this.promoCode);
       this.promoCode = ''; this.payment = null; this.show(i);
       return `Code ${i.promoCode} appliqué. Nouveau total : ${this.money(i.totalAmount, i.currency)}.`;
     });
