@@ -1,7 +1,7 @@
 /* Bases des écrans de facturation. Tout est limité à ces écrans : les styles communs du site ne changent pas. */
 :host{--orchid-soft:#f1e6f6;--ink:#2b1a3a;--text-soft:#6f6280;--line:#eadff0;color:var(--ink)}
 .banner{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:28px;flex-wrap:wrap;border-radius:28px;padding:36px 40px;margin-bottom:24px;color:#fff;background:radial-gradient(70% 130% at 100% 0%,#1b6a76 0%,transparent 62%),radial-gradient(50% 90% at 78% 110%,#7a4691 0%,transparent 68%),linear-gradient(110deg,#1d0d30 0%,#2f1650 48%,#33305e 100%);box-shadow:0 18px 40px #1f0e3333}
-.banner>*{position:relative}
+.banner-text,.banner-tiles{position:relative}
 .banner-text{flex:1 1 320px;min-width:0}
 .banner h2{margin:0 0 10px;color:#fff;font-size:clamp(26px,3vw,38px);font-weight:800;line-height:1.15;letter-spacing:-.5px;overflow-wrap:anywhere}
 .banner p{margin:0;max-width:560px;font-size:16px;line-height:1.55;color:#f3ecf9}
