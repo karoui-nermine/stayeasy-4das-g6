@@ -330,7 +330,7 @@ curl http://localhost:9000/api/invoices/reservation/200
 
 - **Simulation du microservice `Reservation`** : pour préserver l'indépendance du module et éviter de modifier le microservice `reservation-service` principal, les appels synchrones OpenFeign (`Scénario 1`) s'appuient sur le stub `reservation-stub` (données en mémoire non persistées, réinitialisées au redémarrage), et les événements `reservation.confirmed` (`Scénario 2`) sont testés via l'endpoint de simulation ou l'interface RabbitMQ.
 - **Paiement simulé** : les endpoints `/pay` et `/verify` simulent la confirmation de paiement sans appel réel à un prestataire externe (Flouci / Stripe).
-- **Sécurité Gateway sur `/api/invoices/**`** : la route `/api/invoices/**` est ouverte (`permitAll`) dans `SecurityConfig` de l'API Gateway afin de permettre les tests directs sur `http://localhost:9000/api/invoices` sans jeton Keycloak.
+- **Sécurité Gateway sur `/api/invoices/**`** : un jeton du service User est obligatoire (rôles `VOYAGEUR_ETUDIANT`, `PROPRIETAIRE`, `ADMIN`). Le webhook Mollie ne passe donc pas par la Gateway : le paiement est confirmé au retour sur le site ou par le contrôle des échéances.
 
 
 ---
@@ -355,8 +355,8 @@ curl http://localhost:9000/api/invoices/reservation/200
 5. **Statistiques agrégées** :
    - `GET /api/invoices/stats?ownerId=...&from=...&to=...` calculé via requêtes d'agrégation JPA (`countByStatus`, `totalBilled`, `totalPaid`, `totalUnpaid`, `totalByMonth`).
 6. **Règles d'accès par acteur** :
-   - Chaque appel exige un jeton Keycloak valide (signature, émetteur, expiration), sauf `/actuator/health` et le webhook Mollie. L'identité vient du jeton (`JwtIdentityProvider`), jamais d'un en-tête `X-User-…`.
-   - `VOYAGEUR_ETUDIANT` : lecture, PDF, statistiques et paiement Mollie de ses propres factures (identifiant Keycloak, ou e-mail vérifié). `PROPRIETAIRE` et `ADMIN` : toutes les factures et la gestion. Autres rôles : `403`. Sans jeton : `401`.
+   - Chaque appel exige un jeton valide du service User (HS256 avec `JWT_SECRET`, émetteur `stayeasy-user-service`, audience `stayeasy-api`, expiration), sauf `/actuator/health` et le webhook Mollie. L'identité vient du jeton (`JwtIdentityProvider`), jamais d'un en-tête `X-User-…`.
+   - `VOYAGEUR_ETUDIANT` : lecture, PDF, statistiques et paiement Mollie de ses propres factures (identifiant du compte). `PROPRIETAIRE` et `ADMIN` : toutes les factures et la gestion. Autres rôles : `403`. Sans jeton : `401`.
    - **Codes promo** : `GET`/`POST /api/invoices/promo-codes` et `PATCH /api/invoices/promo-codes/{code}` (`{"active": false}`), réservés à `PROPRIETAIRE` et `ADMIN` ; `POST` (`{"code": "NOEL10"}`) et `DELETE /api/invoices/{id}/promo-code` pour appliquer ou retirer un code sur une facture `ISSUED`. Un code par facture, une utilisation par visiteur, rendue si la facture est annulée.
 7. **Réaction à `reservation.cancelled`** :
    - Une facture `ISSUED` passe à `CANCELLED` avec le motif `RESERVATION_CANCELLED`.
@@ -381,10 +381,21 @@ curl.exe "http://localhost:9000/api/invoices?status=ISSUED&minAmount=100&page=0&
 # 5. Statistiques
 curl.exe "http://localhost:9000/api/invoices/stats?ownerId=o1"
 
-# 6. Accès par acteur (jeton Keycloak obligatoire, pour tous les exemples ci-dessus aussi)
+# 6. Accès par acteur (jeton du service User obligatoire, pour tous les exemples ci-dessus aussi)
 curl.exe -H "Authorization: Bearer <jeton>" "http://localhost:9000/api/invoices"
 ```
 
+
+### Échanges avec les autres microservices
+
+| Message | Sens | Effet |
+|---|---|---|
+| `reservation.requested` / `reservation.confirmed` | reçu | crée la facture une seule fois par réservation |
+| `reservation.cancelled` | reçu | annule la facture, ou la marque à rembourser si elle est payée |
+| `invoice.paid` | publié | la réservation est confirmée ; le client et le propriétaire sont notifiés |
+| `invoice.failed` | publié à l'échéance dépassée | la réservation est annulée |
+
+`invoice.paid` et `invoice.failed` ne sont publiés que pour une facture liée à une réservation. L'e-mail du client est lu dans user-service avec `INTERNAL_API_TOKEN`. Les codes `ESCAPE10`, `ESCAPE15` et `ESCAPE20` de la roue du site sont créés au premier démarrage.
 
 ---
 

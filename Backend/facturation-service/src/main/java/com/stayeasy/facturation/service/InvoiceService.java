@@ -630,7 +630,7 @@ public class InvoiceService {
                 ? paymentRef
                 : "PAY-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
         Invoice saved = repository.save(invoice);
-        events.publishSafely("invoice.paid", paymentEvent(saved));
+        publishPayment("invoice.paid", saved);
         return mapper.toResponse(saved);
     }
 
@@ -727,6 +727,7 @@ public class InvoiceService {
             invoice.setPaidAt(LocalDateTime.now());
             Invoice saved = repository.save(invoice);
             log.info("Facture {} marquée PAID via Mollie (paymentId={})", saved.getInvoiceNumber(), paymentId);
+            publishPayment("invoice.paid", saved);
             return saved;
         }
         log.info("Paiement Mollie {} non finalisé pour facture {} : status={}, currency={}, amount={}, metadata={}",
@@ -895,7 +896,7 @@ public class InvoiceService {
                         invoice.setStatus(InvoiceStatus.PAID);
                         invoice.setPaymentRef(invoice.getGatewayPaymentRef());
                         invoice.setPaidAt(LocalDateTime.now());
-                        repository.save(invoice);
+                        publishPayment("invoice.paid", repository.save(invoice));
                         paidDetectedCount++;
                         continue;
                     }
@@ -906,6 +907,7 @@ public class InvoiceService {
                 invoice.setCancelReason("NON_PAYEE");
                 Invoice saved = repository.save(invoice);
                 cancelledCount++;
+                publishPayment("invoice.failed", saved);
 
                 if (trySendCancellationMail(saved)) {
                     emailsSentCount++;
@@ -1107,8 +1109,21 @@ public class InvoiceService {
         return payload;
     }
 
+    /**
+     * Prévient reservation-service (invoice.paid confirme la réservation, invoice.failed l'annule) et les notifications.
+     * Une facture sans réservation n'est pas publiée : le consommateur de reservation-service exige un reservationId.
+     */
+    private void publishPayment(String routingKey, Invoice invoice) {
+        if (invoice.getReservationId() != null) {
+            events.publishSafely(routingKey, paymentEvent(invoice));
+        }
+    }
+
     private Map<String, Object> paymentEvent(Invoice i) {
         Map<String, Object> payload = new HashMap<>();
+        payload.put("eventId", "invoice-" + i.getId() + "-" + i.getStatus().name().toLowerCase(Locale.ROOT));
+        payload.put("ownerId", i.getOwnerId());
+        payload.put("amount", i.getTotalAmount());
         payload.put("invoiceId", i.getId());
         payload.put("invoiceNumber", i.getInvoiceNumber());
         payload.put("reservationId", i.getReservationId());

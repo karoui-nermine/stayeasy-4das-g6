@@ -143,8 +143,10 @@ public class InvoiceController {
     })
     public ResponseEntity<InvoiceResponse> create(
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            // La Gateway n'accepte pas cet en-tête depuis un navigateur : le site envoie la clé en paramètre.
+            @RequestParam(value = "idempotencyKey", required = false) String idempotencyParam,
             @Valid @RequestBody InvoiceCreateRequest request) {
-        InvoiceService.InvoiceCreationResult result = service.createWithIdempotency(request, idempotencyKey);
+        InvoiceService.InvoiceCreationResult result = service.createWithIdempotency(request, idempotencyKey != null ? idempotencyKey : idempotencyParam);
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
                 .body(result.invoice());
     }

@@ -1,6 +1,6 @@
 package com.stayeasy.facturation.security;
 
-/** Abstraction d'identité pour séparer la logique métier du mécanisme d'authentification (JWT Keycloak). */
+/** Abstraction d'identité pour séparer la logique métier du mécanisme d'authentification (jeton du service User). */
 public interface IdentityProvider {
 
     /** Vrai si la personne connectée ne doit voir que ses propres factures. */

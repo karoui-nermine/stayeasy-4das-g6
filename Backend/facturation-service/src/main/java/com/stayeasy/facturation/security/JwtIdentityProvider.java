@@ -7,7 +7,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.stereotype.Component;
 
 /**
- * Identité lue dans le jeton Keycloak déjà vérifié par Spring Security, jamais dans un en-tête libre.
+ * Identité lue dans le jeton du service User, déjà vérifié par Spring Security, jamais dans un en-tête libre.
  * Les règles « ses propres factures » s'appliquent au voyageur ; le propriétaire et l'administrateur gèrent toutes
  * les factures, et les traitements internes (RabbitMQ, contrôle des échéances) n'ont pas d'utilisateur.
  */
@@ -36,7 +36,7 @@ public class JwtIdentityProvider implements IdentityProvider {
         return null;
     }
 
-    /** E-mail du compte, seulement si Keycloak l'indique comme vérifié. */
+    /** E-mail du compte, seulement si le jeton l'indique comme vérifié (le service User ne le fait pas : seul l'identifiant compte). */
     @Override
     public String getVerifiedEmail() {
         JwtAuthenticationToken token = currentToken();

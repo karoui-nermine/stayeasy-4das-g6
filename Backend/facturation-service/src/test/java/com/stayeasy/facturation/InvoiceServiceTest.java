@@ -452,6 +452,48 @@ class InvoiceServiceTest {
         verify(mailService, times(3)).sendCancellationEmail(pending);
     }
 
+    /** reservation-service écoute invoice.paid et invoice.failed et exige un reservationId. */
+    @Test
+    void overdueInvoiceTellsTheReservationServiceOnlyWhenThereIsAReservation() {
+        Invoice linked = overdue(60L, 12L);
+        when(repository.findByStatusAndDueDateBefore(eq(InvoiceStatus.ISSUED), any(LocalDateTime.class))).thenReturn(List.of(linked, overdue(61L, null)));
+        when(repository.save(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+
+        assertEquals(2, service.runOverdueCheck().getCancelledCount());
+        verify(events).publishSafely(eq("invoice.failed"), argThat(p -> p.get("reservationId").equals(12L)
+                && p.get("ownerId").equals("7") && p.get("eventId").equals("invoice-60-cancelled")));
+        verifyNoMoreInteractions(events);
+    }
+
+    @Test
+    void molliePaymentConfirmsTheReservation() {
+        Invoice invoice = overdue(62L, 13L);
+        invoice.setGatewayPaymentRef("tr_62");
+        when(repository.findByGatewayPaymentRef("tr_62")).thenReturn(Optional.of(invoice));
+        when(repository.save(any(Invoice.class))).thenAnswer(i -> i.getArgument(0));
+        when(paymentGateway.getPayment("tr_62")).thenReturn(
+                new PaymentGateway.PaymentDetails("tr_62", "paid", "EUR", new BigDecimal("30.00"), "INV-62"));
+
+        assertEquals(InvoiceStatus.PAID, service.verifyMolliePayment("tr_62").getStatus());
+        service.verifyMolliePayment("tr_62");
+        verify(events, times(1)).publishSafely(eq("invoice.paid"), argThat(p -> p.get("reservationId").equals(13L)));
+    }
+
+    private Invoice overdue(Long id, Long reservationId) {
+        Invoice i = new Invoice();
+        i.setId(id);
+        i.setInvoiceNumber("INV-" + id);
+        i.setReservationId(reservationId);
+        i.setUserId("5");
+        i.setOwnerId("7");
+        i.setCustomerName("Lina");
+        i.setStatus(InvoiceStatus.ISSUED);
+        i.setCurrency("TND");
+        i.setTotalAmount(new BigDecimal("100.00"));
+        i.setDueDate(LocalDateTime.now().minusMinutes(1));
+        return i;
+    }
+
     private Invoice cancelledPendingMail() {
         Invoice invoice = new Invoice();
         invoice.setInvoiceNumber("INV-2026-0060");

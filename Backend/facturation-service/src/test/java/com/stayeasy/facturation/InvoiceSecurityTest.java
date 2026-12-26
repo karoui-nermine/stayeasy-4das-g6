@@ -1,9 +1,6 @@
 package com.stayeasy.facturation;
 
-import com.nimbusds.jose.jwk.JWKSet;
-import com.nimbusds.jose.jwk.RSAKey;
-import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
-import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
+import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.stayeasy.facturation.config.SecurityConfig;
 import com.stayeasy.facturation.controller.InvoiceController;
 import com.stayeasy.facturation.controller.PromoCodeController;
@@ -28,8 +25,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -53,11 +51,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Accès aux factures avec de vrais jetons signés : voyageurs A et B, propriétaire, technicien, jeton absent ou faux. */
 @SpringJUnitWebConfig(InvoiceSecurityTest.Config.class)
+@TestPropertySource(properties = "facturation.security.jwt-secret=" + InvoiceSecurityTest.KEY)
 class InvoiceSecurityTest {
 
-    private static final String ISSUER = "http://localhost:8180/realms/stayeasy";
-    private static final RSAKey KEY = newKey();
-    private static final RSAKey OTHER_KEY = newKey();
+    private static final String ISSUER = "stayeasy-user-service";
+    static final String KEY = "cle-de-test-du-service-user-0123456789";
+    private static final String OTHER_KEY = "une-autre-cle-de-test-tout-aussi-longue";
 
     @Autowired WebApplicationContext context;
     @Autowired InvoiceRepository repository;
@@ -85,6 +84,7 @@ class InvoiceSecurityTest {
             check(HttpMethod.GET, path, null, 401);
             check(HttpMethod.GET, path, token(OTHER_KEY, ISSUER, "A", "PROPRIETAIRE", true, 300), 401);
         }
+        check(HttpMethod.GET, "/1", token(KEY, ISSUER, "autre-api", "A", "VOYAGEUR_ETUDIANT", true, 300), 401);
         check(HttpMethod.GET, "/1", token(KEY, "http://autre", "A", "VOYAGEUR_ETUDIANT", true, 300), 401);
         check(HttpMethod.GET, "/1", token(KEY, ISSUER, "A", "VOYAGEUR_ETUDIANT", true, -300), 401);
         mvc.perform(request(HttpMethod.GET, "/api/invoices/1").header("X-User-Id", "A").header("X-User-Role", "PROPRIETAIRE"))
@@ -161,15 +161,17 @@ class InvoiceSecurityTest {
     private static String guest(String id) { return token(KEY, ISSUER, id, "VOYAGEUR_ETUDIANT", true, 300); }
     private static String owner() { return token(KEY, ISSUER, "O", "PROPRIETAIRE", true, 300); }
 
-    private static String token(RSAKey key, String issuer, String id, String role, boolean verified, int seconds) {
-        Instant now = Instant.now();
-        JwtClaimsSet claims = JwtClaimsSet.builder().issuer(issuer).subject(id).issuedAt(now.minusSeconds(600)).expiresAt(now.plusSeconds(seconds))
-                .claim("realm_access", Map.of("roles", List.of(role))).claim("email", id.toLowerCase() + "@test.tn").claim("email_verified", verified).build();
-        return new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(key))).encode(JwtEncoderParameters.from(claims)).getTokenValue();
+    private static String token(String key, String issuer, String id, String role, boolean verified, int seconds) {
+        return token(key, issuer, "stayeasy-api", id, role, verified, seconds);
     }
 
-    private static RSAKey newKey() {
-        try { return new RSAKeyGenerator(2048).keyID("k").generate(); } catch (Exception e) { throw new IllegalStateException(e); }
+    /** Même forme de jeton que le service User (HS256). */
+    private static String token(String key, String issuer, String audience, String id, String role, boolean verified, int seconds) {
+        Instant now = Instant.now();
+        JwtClaimsSet claims = JwtClaimsSet.builder().issuer(issuer).audience(List.of(audience)).subject(id).issuedAt(now.minusSeconds(600)).expiresAt(now.plusSeconds(seconds))
+                .claim("realm_access", Map.of("roles", List.of(role))).claim("email", id.toLowerCase() + "@test.tn").claim("email_verified", verified).build();
+        return new NimbusJwtEncoder(new ImmutableSecret<>(key.getBytes())).encode(
+                JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
     }
 
     private static Invoice invoice(Long id, String user, String email) {
@@ -193,11 +195,6 @@ class InvoiceSecurityTest {
         @Bean PaymentGateway gateway() { return mock(PaymentGateway.class); }
         @Bean PromoCodeRepository promoCodes() { return mock(PromoCodeRepository.class); }
         @Bean DeadLetterService deadLetters() { return mock(DeadLetterService.class); }
-        @Bean JwtDecoder decoder() throws Exception {
-            NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey(KEY.toRSAPublicKey()).build();
-            decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefaultWithIssuer(ISSUER)));
-            return decoder;
-        }
         @Bean InvoiceService service(InvoiceRepository repository, IdentityProvider identity, PaymentGateway gateway, PromoCodeService promo) {
             return new InvoiceService(repository, mock(InvoiceLineRepository.class), new InvoiceMapper(), mock(EventPublisher.class),
                     mock(ReservationGateway.class), mock(InvoiceNumberGenerator.class), identity, gateway, mock(InvoiceMailService.class),

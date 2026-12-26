@@ -6,10 +6,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 import java.util.Map;
 
-/** Client OpenFeign résolu via Eureka vers user-service. */
-@FeignClient(name = "user")
+/** Client OpenFeign résolu via Eureka vers user-service, avec le jeton interne attendu par ce service. */
+@FeignClient(name = "user", configuration = UserClientConfiguration.class)
 public interface UserClient {
 
-    @GetMapping("/api/users/keycloak/{keycloakId}")
-    Map<String, Object> findByKeycloakId(@PathVariable("keycloakId") String keycloakId);
+    @GetMapping("/api/users/{id}")
+    Map<String, Object> findById(@PathVariable("id") Long id);
 }
