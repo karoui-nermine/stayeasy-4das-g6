@@ -1,0 +1,25 @@
+package com.stayeasy.facturation.service;
+
+import com.stayeasy.facturation.dto.OverdueCheckSummary;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+/** Job planifié qui annule les factures ISSUED échues et envoie les emails d'annulation. */
+@Component
+public class OverdueInvoiceScheduler {
+
+    private final InvoiceService invoiceService;
+
+    public OverdueInvoiceScheduler(InvoiceService invoiceService) {
+        this.invoiceService = invoiceService;
+    }
+
+    @Scheduled(fixedDelayString = "${app.invoice.overdue-check-interval:PT5M}")
+    public void run() {
+        invoiceService.runOverdueCheckInternal();
+    }
+
+    public OverdueCheckSummary runNow() {
+        return invoiceService.runOverdueCheck();
+    }
+}
