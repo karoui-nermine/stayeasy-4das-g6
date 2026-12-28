@@ -85,6 +85,12 @@ public class NotificationService {
         return retry(id);
     }
 
+    /** Suppression définitive, réservée au destinataire (ou à l'administrateur). */
+    @Transactional
+    public void delete(Long id, CurrentUser user) {
+        repository.delete(getOwned(id, user));
+    }
+
     private Notification getOwned(Long id, CurrentUser user) {
         Notification n = getEntity(id);
         if (user != null && !user.isAdmin() && !user.owns(n.getRecipientId())) {
@@ -139,6 +145,13 @@ public class NotificationService {
         if (n.getStatus() == NotificationStatus.SENT) {
             throw new ConflictException("Notification déjà envoyée");
         }
+        // L'email a pu manquer au premier envoi (service User arrêté) : on le redemande avant de relancer
+        if (n.getRecipientEmail() == null || n.getRecipientEmail().isBlank()) {
+            UserRecipientDto recipient = resolveRecipient(n.getRecipientId(), false);
+            if (recipient != null) {
+                n.setRecipientEmail(recipient.getEmail());
+            }
+        }
         return mapper.toResponse(dispatch(n));
     }
 
@@ -150,19 +163,24 @@ public class NotificationService {
     @Transactional
     public void handleEvent(String routingKey, Map<String, Object> payload) {
         if (payload == null) return;
-        Map<String, String> recipients = extractRecipients(payload);
+        Map<String, List<String>> recipients = extractRecipients(payload);
         if (recipients.isEmpty()) {
             log.warn("Événement {} ignoré : aucun destinataire (userId, ownerId, technicianId) dans le payload", routingKey);
             return;
         }
         String eventId = payload.get("eventId") != null ? String.valueOf(payload.get("eventId")) : null;
 
-        recipients.forEach((recipientId, role) -> {
-            EventTemplate template = buildEventTemplate(routingKey, role, payload);
-            if (template == null) {
-                log.debug("Événement {} : rien à envoyer au rôle {}", routingKey, role);
+        recipients.forEach((recipientId, roles) -> {
+            // Une même personne peut avoir plusieurs rôles (ex. le propriétaire qui signale lui-même un
+            // incident) : elle reçoit une seule notification, celle du premier rôle concerné.
+            String role = roles.stream()
+                    .filter(r -> buildEventTemplate(routingKey, r, payload) != null)
+                    .findFirst().orElse(null);
+            if (role == null) {
+                log.debug("Événement {} : rien à envoyer aux rôles {}", routingKey, roles);
                 return;
             }
+            EventTemplate template = buildEventTemplate(routingKey, role, payload);
             UserRecipientDto recipient = resolveRecipient(recipientId, false);
             String email = (ROLE_CLIENT.equals(role) && payload.get("email") != null)
                     ? String.valueOf(payload.get("email"))
@@ -230,6 +248,8 @@ public class NotificationService {
             if (throwIfNotFound) {
                 throw new ServiceUnavailableException("Service User (MS7) indisponible");
             }
+            log.warn("Email du destinataire {} introuvable : appel au service User (MS7) en échec ({})",
+                    recipientId, e.getMessage());
             return null;
         }
     }
@@ -238,20 +258,20 @@ public class NotificationService {
     public static final String ROLE_OWNER = "PROPRIETAIRE";
     public static final String ROLE_TECH = "TECHNICIEN";
 
-    /** Destinataires de l'événement et leur rôle, dans l'ordre client → propriétaire → technicien. */
-    private Map<String, String> extractRecipients(Map<String, Object> payload) {
-        Map<String, String> recipients = new LinkedHashMap<>();
+    /** Destinataires de l'événement et leurs rôles, dans l'ordre client → propriétaire → technicien. */
+    private Map<String, List<String>> extractRecipients(Map<String, Object> payload) {
+        Map<String, List<String>> recipients = new LinkedHashMap<>();
         addFirst(recipients, payload, ROLE_CLIENT, "recipientId", "userId", "guestId", "clientId", "reportedBy");
         addFirst(recipients, payload, ROLE_OWNER, "ownerId", "proprietaireId", "hostId");
         addFirst(recipients, payload, ROLE_TECH, "technicianId", "technicienId", "assigneeId");
         return recipients;
     }
 
-    private void addFirst(Map<String, String> into, Map<String, Object> payload, String role, String... keys) {
+    private void addFirst(Map<String, List<String>> into, Map<String, Object> payload, String role, String... keys) {
         for (String key : keys) {
             Object val = payload.get(key);
             if (val != null && !String.valueOf(val).isBlank()) {
-                into.putIfAbsent(String.valueOf(val), role);
+                into.computeIfAbsent(String.valueOf(val), id -> new ArrayList<>()).add(role);
                 return;
             }
         }
@@ -268,6 +288,13 @@ public class NotificationService {
         String room = v(m, "roomId");
         String maint = v(m, "maintenanceId");
         return switch (routingKey) {
+            case "reservation.requested" -> switch (role) {
+                case ROLE_CLIENT -> new EventTemplate("reservation-service", "RESERVATION", "Réservation enregistrée",
+                        "Votre demande de réservation #" + res + " est enregistrée. Elle sera confirmée après le paiement.");
+                case ROLE_OWNER -> new EventTemplate("reservation-service", "RESERVATION", "Nouvelle demande de réservation",
+                        "Une demande de réservation #" + res + " a été faite pour la chambre " + room + ". Elle est en attente de paiement.");
+                default -> null;
+            };
             case "reservation.confirmed" -> switch (role) {
                 case ROLE_CLIENT -> new EventTemplate("reservation-service", "RESERVATION", "Réservation confirmée",
                         "Votre réservation #" + res + " est confirmée.");
@@ -291,9 +318,9 @@ public class NotificationService {
             };
             case "maintenance.created" -> switch (role) {
                 case ROLE_CLIENT -> new EventTemplate("maintenance-service", "MAINTENANCE", "Signalement enregistré",
-                        "Votre signalement pour la chambre " + room + " a été transmis à l'équipe technique.");
+                        "Votre signalement #" + maint + " pour la chambre " + room + " a été transmis à l'équipe technique.");
                 case ROLE_OWNER -> new EventTemplate("maintenance-service", "MAINTENANCE", "Incident déclaré",
-                        "Un incident" + (m.get("priority") != null ? " (priorité " + m.get("priority") + ")" : "") + " a été déclaré sur la chambre " + room + ".");
+                        "Un incident" + (m.get("priority") != null ? " (priorité " + m.get("priority") + ")" : "") + " a été déclaré sur la chambre " + room + " (intervention #" + maint + ").");
                 case ROLE_TECH -> new EventTemplate("maintenance-service", "MAINTENANCE", "Nouvel incident à traiter",
                         "Un incident est signalé sur la chambre " + room + " (intervention #" + maint + ").");
                 default -> null;
@@ -307,13 +334,21 @@ public class NotificationService {
             };
             case "maintenance.completed" -> switch (role) {
                 case ROLE_CLIENT -> new EventTemplate("maintenance-service", "MAINTENANCE", "Intervention terminée",
-                        "L'intervention sur la chambre " + room + " est terminée.");
+                        "L'intervention #" + maint + " sur la chambre " + room + " est terminée.");
                 case ROLE_OWNER -> new EventTemplate("maintenance-service", "MAINTENANCE", "Chambre de nouveau disponible",
                         "L'intervention #" + maint + " est terminée : la chambre " + room + " est de nouveau disponible à la réservation.");
                 case ROLE_TECH -> new EventTemplate("maintenance-service", "MAINTENANCE", "Intervention clôturée",
                         "La clôture de l'intervention #" + maint + " (chambre " + room + ") a bien été enregistrée.");
                 default -> null;
             };
+            case "accommodation.created" -> ROLE_OWNER.equals(role) ? new EventTemplate("accommodation-service", "ACCOMMODATION",
+                    "Hébergement ajouté", "Votre hébergement « " + v(m, "name") + " » est enregistré. Ajoutez ses chambres pour recevoir des réservations.") : null;
+            case "accommodation.updated" -> ROLE_OWNER.equals(role) ? new EventTemplate("accommodation-service", "ACCOMMODATION",
+                    "Hébergement modifié", "Les informations de votre hébergement « " + v(m, "name") + " » ont été mises à jour.") : null;
+            case "accommodation.deleted" -> ROLE_OWNER.equals(role) ? new EventTemplate("accommodation-service", "ACCOMMODATION",
+                    "Hébergement supprimé", "Votre hébergement « " + v(m, "name") + " » et ses chambres ont été supprimés.") : null;
+            case "room.created" -> ROLE_OWNER.equals(role) ? new EventTemplate("accommodation-service", "ACCOMMODATION",
+                    "Chambre ajoutée", "La chambre " + v(m, "number") + " a été ajoutée à votre hébergement « " + v(m, "name") + " ».") : null;
             case "colocation.joined" -> switch (role) {
                 case ROLE_CLIENT -> new EventTemplate("colocation-service", "COLOCATION", "Colocation rejointe",
                         "Vous avez rejoint le séjour « " + v(m, "title") + " ».");

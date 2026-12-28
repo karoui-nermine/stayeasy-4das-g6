@@ -1,5 +1,8 @@
 export const API_BASE_URL = 'http://localhost:9000';
 
+/** Keycloak : realm « stayeasy » (émetteur des jetons). */
+export const KEYCLOAK_ISSUER = 'http://localhost:8180/realms/stayeasy';
+
 export const SERVICE_PORTS = {
   accommodation: 8088,
   reservation: 8082,

@@ -2,6 +2,6 @@ FROM node:20-alpine
 WORKDIR /app
 COPY package.json .
 RUN npm install --omit=dev
-COPY index.js auth.js ./
+COPY index.js keycloak.js password.js ./
 EXPOSE 8087
 CMD ["node","index.js"]

@@ -251,7 +251,7 @@
         <h4>{{ m.title }}</h4>
         <p class="desc" *ngIf="m.description">{{ m.description }}</p>
         <div class="card-meta">
-          <span [attr.title]="'Signalé par ' + m.reporterId"><mt-icon name="user" [size]="13" /> {{ m.reporterId }}</span>
+          <span [attr.title]="'Signalé par ' + personName(m.reporterId)"><mt-icon name="user" [size]="13" /> {{ personName(m.reporterId) }}</span>
           <span *ngIf="m.assignedTechnicianId; else noTech" class="tech"><mt-icon name="wrench" [size]="13" /> {{ techName(m.assignedTechnicianId) }}</span>
           <ng-template #noTech><span class="no-tech">Aucun technicien</span></ng-template>
           <span class="when" [attr.title]="fullDate(m.reportDate)"><mt-icon name="clock" [size]="13" /> {{ ago(m.reportDate) }}</span>
@@ -277,10 +277,10 @@
 
         <!-- « Affecter » : choix du technicien directement dans la carte (un clic = affecté) -->
         <div class="assign-pop" *ngIf="assigning === m.id" (click)="$event.stopPropagation()">
-          <small>Qui va réparer ?</small>
+          <small>{{ techniciansError || (technicians.length ? 'Qui va réparer ?' : 'Aucun compte « Équipe technique » actif.') }}</small>
           <button type="button" class="tech-mini" *ngFor="let t of technicians" (click)="$event.stopPropagation(); quickAssign(m, t.id)" [disabled]="busy.has(m.id)">
             <span class="avatar">{{ t.name.charAt(0) }}</span>
-            <b>{{ t.name }}</b><small>{{ t.job }}</small>
+            <b>{{ t.name }}</b><small>Équipe technique</small>
           </button>
         </div>
       </article>
@@ -316,22 +316,26 @@
 
     <form class="drawer-body" (ngSubmit)="submitCreate()" novalidate>
       <fieldset>
-        <legend><span class="num">1</span> Quelle chambre ?</legend>
-        <p class="field-hint">Choisissez la chambre où se trouve le problème.</p>
-        <div class="rooms" *ngIf="rooms.length && !manualRoom">
-          <button type="button" *ngFor="let r of rooms" class="room-pick" [class.selected]="form.roomId === r.id" (click)="pickRoom(r)">
-            <span class="room-head"><mt-icon name="bed" [size]="15" /><b>{{ r.number || ('#' + r.id) }}</b></span>
-            <small>{{ r.type || 'Chambre' }} · réf. {{ r.id }}</small>
-            <span class="room-status" [class.busy]="r.status === 'EN_MAINTENANCE'">{{ roomStatus(r.status) }}</span>
-          </button>
-        </div>
-        <p class="warn-box" *ngIf="roomsError && !manualRoom">
-          <mt-icon name="alert" [size]="15" /> La liste des chambres n’a pas pu être chargée. {{ roomsError }}
+        <legend><span class="num">1</span> Où est le problème ?</legend>
+        <p class="warn-box" *ngIf="roomsError">
+          <mt-icon name="alert" [size]="15" /> La liste des hébergements n’a pas pu être chargée. {{ roomsError }}
         </p>
-        <div class="manual">
-          <button type="button" class="link-btn" (click)="manualRoom = !manualRoom">{{ manualRoom ? '← Revenir à la liste' : 'Saisir le numéro d’identifiant de la chambre' }}</button>
-          <input *ngIf="manualRoom || !rooms.length" type="number" min="1" name="roomId" [(ngModel)]="form.roomId" placeholder="Identifiant de la chambre" />
-        </div>
+        <label class="field" *ngIf="accommodations.length">Hébergement
+          <select name="accommodationId" [ngModel]="accommodationId" (ngModelChange)="pickAccommodation($event)">
+            <option [ngValue]="null" disabled>Choisissez un hébergement</option>
+            <option *ngFor="let a of accommodations" [ngValue]="a.id">{{ a.name }}{{ a.city ? ' · ' + a.city : '' }}</option>
+          </select></label>
+        <p class="field-hint" *ngIf="!accommodations.length && !roomsError">Aucun hébergement pour le moment. Ajoutez-en un dans la page Hébergements.</p>
+        <ng-container *ngIf="accommodationId">
+          <p class="field-hint">{{ roomChoices.length ? 'Choisissez la chambre concernée.' : 'Cet hébergement n’a pas encore de chambre. Ajoutez-en une dans la page Chambres.' }}</p>
+          <div class="rooms" *ngIf="roomChoices.length">
+            <button type="button" *ngFor="let r of roomChoices" class="room-pick" [class.selected]="form.roomId === r.id" (click)="form.roomId = r.id">
+              <span class="room-head"><mt-icon name="bed" [size]="15" /><b>Chambre {{ r.number || r.id }}</b></span>
+              <small>{{ r.type || 'Chambre' }}</small>
+              <span class="room-status" [class.busy]="r.status === 'EN_MAINTENANCE'">{{ roomStatus(r.status) }}</span>
+            </button>
+          </div>
+        </ng-container>
       </fieldset>
 
       <fieldset>
@@ -361,8 +365,7 @@
             </button>
           </div>
         </div>
-        <label class="field">Signalé par <input name="reporterId" [(ngModel)]="form.reporterId" placeholder="user-01" />
-          <small>Ce client recevra une notification quand la réparation sera terminée.</small></label>
+        <p class="field-hint">Signalé par <b>{{ auth.username }}</b> (vous). Vous et le propriétaire serez prévenus dans la cloche.</p>
       </fieldset>
 
       <div class="what-next">
@@ -370,7 +373,7 @@
         <ol>
           <li>La demande apparaît dans la colonne <b>« En attente »</b> du suivi.</li>
           <li>La chambre est marquée <b>en réparation</b>.</li>
-          <li>Un technicien est affecté, puis le client est <b>prévenu</b> à la fin.</li>
+          <li>Un technicien est affecté, puis chacun est <b>prévenu</b> à la fin.</li>
         </ol>
       </div>
 
@@ -420,7 +423,7 @@
           <div><small>Numéro</small><b>{{ room.number || '—' }}</b></div>
           <div><small>Type</small><b>{{ room.type || '—' }}</b></div>
           <div><small>État</small><b class="room-status" [class.busy]="room.status === 'EN_MAINTENANCE'">{{ roomStatus(room.status) }}</b></div>
-          <div><small>Hébergement</small><b>#{{ room.accommodationId ?? '—' }}</b></div>
+          <div><small>Hébergement</small><b>{{ accommodationName(room.accommodationId) }}</b></div>
         </div>
         <ng-template #roomState>
           <p class="muted-line" *ngIf="!detailsError">Chargement de la chambre…</p>
@@ -450,11 +453,11 @@
         <div class="panel-title"><span class="sq small tone-amber"><mt-icon name="user" [size]="15" /></span> Technicien</div>
         <div class="tech-chips">
           <button type="button" *ngFor="let t of technicians" class="tech-chip" [class.selected]="technicianId === t.id" (click)="technicianId = t.id">
-            <span class="avatar">{{ t.name.charAt(0) }}</span><span><b>{{ t.name }}</b><small>{{ t.job }} · {{ t.id }}</small></span>
+            <span class="avatar">{{ t.name.charAt(0) }}</span><span><b>{{ t.name }}</b><small>Équipe technique</small></span>
           </button>
         </div>
         <div class="assign-row">
-          <input name="techId" [(ngModel)]="technicianId" placeholder="ou un autre identifiant…" />
+          <small class="field-hint">{{ techniciansError || (technicians.length ? 'Le technicien choisi reçoit une notification.' : 'Aucun compte « Équipe technique » actif.') }}</small>
           <button type="button" class="btn primary small" (click)="assign(m, technicianId)" [disabled]="busy.has(m.id)">
             {{ m.assignedTechnicianId ? 'Changer' : 'Affecter' }}</button>
         </div>
@@ -470,7 +473,7 @@
             <span><b>Démarrer l’intervention</b><small>La demande passe « En cours » (un technicien doit être affecté)</small></span></button>
           <button type="button" class="action" *ngIf="m.status === 'IN_PROGRESS'" (click)="complete(m)" [disabled]="busy.has(m.id)">
             <span class="a-ic turq"><mt-icon name="check" [size]="16" /></span>
-            <span><b>Terminer l’intervention</b><small>La chambre redevient disponible et le client est prévenu</small></span></button>
+            <span><b>Terminer l’intervention</b><small>La chambre redevient disponible et les personnes concernées sont prévenues</small></span></button>
           <button type="button" class="action" *ngIf="isOpen(m) && !editing" (click)="startEdit(m)">
             <span class="a-ic"><mt-icon name="edit" [size]="16" /></span>
             <span><b>Modifier</b><small>Titre, description, type, priorité</small></span></button>
@@ -484,9 +487,9 @@
         <p class="field-hint" *ngIf="!isOpen(m)">Demande clôturée : seules la consultation et la suppression restent possibles.</p>
       </div>
 
-      <!-- Notifications envoyées au client -->
+      <!-- Notifications reçues par l'utilisateur connecté sur cette demande -->
       <div class="panel-card inbox">
-        <div class="panel-title"><span class="sq small tone-turq"><mt-icon name="bell" [size]="15" /></span> Notifications envoyées à {{ m.reporterId }}</div>
+        <div class="panel-title"><span class="sq small tone-turq"><mt-icon name="bell" [size]="15" /></span> Vos notifications sur cette demande</div>
         <p class="warn-box" *ngIf="inboxError"><mt-icon name="alert" [size]="15" /> {{ inboxError }}</p>
         <ul *ngIf="inbox.length; else noInbox">
           <li *ngFor="let n of inbox.slice(0, 5)">
@@ -494,7 +497,7 @@
             <div><b>{{ n.title || 'Notification' }}</b><p>{{ n.message }}</p><small>{{ fullDate(n.createdAt) }}</small></div>
           </li>
         </ul>
-        <ng-template #noInbox><p class="muted-line" *ngIf="!inboxError">Aucune notification pour l’instant. Le client en reçoit une quand l’intervention est terminée.</p></ng-template>
+        <ng-template #noInbox><p class="muted-line" *ngIf="!inboxError">Aucune notification pour vous sur cette demande.</p></ng-template>
       </div>
     </div>
   </aside>

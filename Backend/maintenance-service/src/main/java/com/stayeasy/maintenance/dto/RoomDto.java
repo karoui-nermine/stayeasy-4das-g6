@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.Data;
 
 /**
- * Chambre telle que renvoyée par le microservice Accommodation (GET /api/rooms/{id}).
+ * Chambre telle que renvoyée par le microservice Accommodation (GET /api/rooms et /api/rooms/{id}).
  * On ne garde que les champs utiles ; les autres champs du JSON sont ignorés.
  */
 @Data
@@ -13,6 +13,7 @@ public class RoomDto {
     private Long id;
     private String number;
     private String type;
+    private Integer capacity;
     private String status;
     private Long accommodationId;
 }

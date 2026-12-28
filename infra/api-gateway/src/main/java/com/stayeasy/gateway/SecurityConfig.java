@@ -1,13 +1,9 @@
 package com.stayeasy.gateway;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
-import javax.crypto.SecretKey;
-import javax.crypto.spec.SecretKeySpec;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -19,15 +15,7 @@ import org.springframework.security.config.annotation.web.reactive.EnableWebFlux
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
-import org.springframework.security.oauth2.core.OAuth2Error;
-import org.springframework.security.oauth2.core.OAuth2TokenValidator;
-import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwtValidators;
-import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
-import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.ReactiveJwtAuthenticationConverterAdapter;
 import org.springframework.security.web.server.SecurityWebFilterChain;
@@ -62,26 +50,7 @@ public class SecurityConfig {
     }
 
     @Bean
-    ReactiveJwtDecoder jwtDecoder(@Value("${gateway.security.jwt-secret}") String secret) {
-        if (secret.getBytes(StandardCharsets.UTF_8).length < 32) {
-            throw new IllegalArgumentException("gateway.security.jwt-secret must be at least 32 bytes");
-        }
-        SecretKey key = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
-        NimbusReactiveJwtDecoder decoder = NimbusReactiveJwtDecoder.withSecretKey(key)
-                .macAlgorithm(MacAlgorithm.HS256)
-                .build();
-        OAuth2TokenValidator<Jwt> audienceValidator = jwt -> jwt.getAudience().contains("stayeasy-api")
-                ? OAuth2TokenValidatorResult.success()
-                : OAuth2TokenValidatorResult.failure(
-                        new OAuth2Error("invalid_token", "Required audience is missing", null));
-        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-                JwtValidators.createDefaultWithIssuer("stayeasy-user-service"),
-                audienceValidator));
-        return decoder;
-    }
-
-    @Bean
-    SecurityWebFilterChain chain(ServerHttpSecurity http, ReactiveJwtDecoder jwtDecoder) {
+    SecurityWebFilterChain chain(ServerHttpSecurity http) {
         if (!securityEnabled) {
             return http.csrf(ServerHttpSecurity.CsrfSpec::disable)
                     .cors(cors -> cors.configurationSource(corsConfigurationSource()))
@@ -94,7 +63,8 @@ public class SecurityConfig {
                 .authorizeExchange(exchange -> exchange
                         .pathMatchers(HttpMethod.OPTIONS).permitAll()
                         .pathMatchers("/actuator/health", "/actuator/info").permitAll()
-                        .pathMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register").permitAll()
+                        .pathMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register",
+                                "/api/auth/keycloak").permitAll()
                         .pathMatchers(HttpMethod.PATCH, "/api/reservations/*/confirm")
                         .hasAnyRole("ADMIN", "PROPRIETAIRE")
                         .pathMatchers(HttpMethod.GET, "/api/reservations", "/api/reservations/*")
@@ -124,29 +94,20 @@ public class SecurityConfig {
                         .pathMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").authenticated()
                         .anyExchange().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer
-                        .jwt(jwt -> jwt.jwtDecoder(jwtDecoder)
-                                .jwtAuthenticationConverter(jwtAuthenticationConverter())))
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())))
                 .build();
     }
 
+    /** Transforme chaque rôle Keycloak du jeton en autorité Spring : PROPRIETAIRE devient ROLE_PROPRIETAIRE. */
     private Converter<Jwt, Mono<AbstractAuthenticationToken>> jwtAuthenticationConverter() {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
-            Object realmAccess = jwt.getClaims().get("realm_access");
-            if (!(realmAccess instanceof Map<?, ?> claims)) {
-                return List.of();
-            }
-
-            Object claimRoles = claims.get("roles");
-            if (!(claimRoles instanceof Collection<?> roles)) {
-                return List.of();
-            }
-
-            return roles.stream()
-                    .filter(String.class::isInstance)
-                    .map(String.class::cast)
-                    .map(role -> (GrantedAuthority) new SimpleGrantedAuthority("ROLE_" + role))
-                    .collect(Collectors.toList());
+            // resource_access -> apiGateway -> roles : les rôles de l'utilisateur pour le client apiGateway
+            Map<String, Object> access = jwt.getClaimAsMap("resource_access");
+            Object client = access == null ? null : access.get("apiGateway");
+            Object roles = client instanceof Map<?, ?> c ? c.get("roles") : null;
+            Collection<?> names = roles instanceof Collection<?> r ? r : List.of();
+            return names.stream().map(name -> (GrantedAuthority) new SimpleGrantedAuthority("ROLE_" + name)).toList();
         });
         return new ReactiveJwtAuthenticationConverterAdapter(converter);
     }

@@ -1,0 +1,287 @@
+/* Thème de connexion StayEasy — « carte postale » version pro (Keycloak 24).
+   Utilisé avec login/template.ftl : .se-card = carte postale, .se-panel = formulaire, .se-side = timbre/adresse.
+   Palette : violet #4a2766, orchidée #9b5fb0, turquoise #2a9d9f. */
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+:root {
+  --se-violet: #4a2766;
+  --se-violet-2: #6b3a8e;
+  --se-night: #1b0f29;
+  --se-orchid: #9b5fb0;
+  --se-turq: #2a9d9f;
+  --se-turq-2: #5fd0cd;
+  --se-ink: #1d1626;
+  --se-text: #554d60;
+  --se-muted: #8f8799;
+  --se-line: #e9e2ee;
+  --se-paper: #fffdf9;
+  --se-field: #fff;
+  --se-ring: #9b5fb02e;
+  --se-font: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+}
+
+html.login-pf, html.login-pf body.se-body {
+  min-height: 100%; margin: 0;
+  background: var(--se-night) !important;
+  font-family: var(--se-font) !important; color: var(--se-ink);
+  -webkit-font-smoothing: antialiased;
+}
+.se-body svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* =============================== DÉCOR =============================== */
+.se-scene {
+  position: fixed; inset: 0; z-index: 0;
+  background:
+    linear-gradient(180deg, #1b0f29cc 0%, #2a163d80 45%, #1b0f29b3 100%),
+    url('../img/landscape.svg') center bottom / cover no-repeat;
+}
+.se-scene::after {
+  content: ""; position: absolute; inset: 0;
+  background: radial-gradient(60% 55% at 50% 48%, transparent 0%, #1b0f2999 100%);
+}
+
+.se-stage {
+  position: relative; z-index: 1; min-height: 100vh; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center;
+  padding: 24px clamp(16px, 4vw, 48px) 22px;
+}
+
+/* Langue (sur la carte, en haut à gauche) */
+.se-lang { display: inline-flex; align-items: center; gap: 2px; margin: 0 0 26px; padding: 3px 3px 3px 10px; border-radius: 999px; background: #4a27660d; border: 1px solid #4a27661a; }
+.se-lang svg { width: 15px; height: 15px; color: var(--se-violet-2); margin-right: 4px; }
+.se-lang-opt { padding: 5px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: var(--se-text) !important; text-decoration: none !important; transition: background .15s, color .15s; }
+.se-lang-opt:hover { color: var(--se-violet) !important; background: #4a27660f; }
+.se-lang-opt.is-active { background: var(--se-violet); color: #fff !important; box-shadow: 0 2px 6px #4a276640; }
+
+/* =============================== CARTE POSTALE =============================== */
+.se-card {
+  position: relative; width: 100%; max-width: 900px; margin: auto 0; box-sizing: border-box;
+  display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  background:
+    radial-gradient(90% 70% at 15% 0%, #fffaf0 0%, transparent 70%),
+    linear-gradient(160deg, #fbf3e3 0%, #f6ead6 100%);
+  border-radius: 6px;
+  rotate: -1.8deg;
+  box-shadow: 0 1px 0 #fffaf2 inset, 0 2px 4px #0000001f, 0 24px 60px #0d0618a6;
+  animation: se-rise .7s cubic-bezier(.2, .8, .2, 1) both;
+}
+.se-card::before {   /* grain de papier très léger */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: .5;
+  background: repeating-linear-gradient(115deg, #0000 0 3px, #b8955a08 3px 4px);
+}
+.se-tape {
+  position: absolute; top: -13px; left: 7%; width: 112px; height: 28px; transform: rotate(-3deg); z-index: 2;
+  background: linear-gradient(90deg, #e9e1f0d9, #f6f1f9d9); box-shadow: 0 2px 5px #0000001f;
+}
+
+/* Timbre qui dépasse du coin */
+.se-stamp {
+  position: absolute; top: -14px; right: -16px; z-index: 3;
+  width: 112px; padding: 7px; transform: rotate(4deg);
+  background: radial-gradient(circle, transparent 3.4px, #fff 3.8px) -6px -6px / 11px 11px;
+  filter: drop-shadow(0 6px 10px #2a163d40);
+}
+
+.se-stamp-inner {
+  display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 5px 9px;
+  border: 1.5px solid #c9b3d6; background: linear-gradient(180deg, #fbf7fd, #eef8f8); outline: 5px solid #fff;
+  text-align: center;
+}
+.se-stamp-logo { width: 50px; height: 50px; border-radius: 50%; background: #fff url('../img/logo.webp') center / 88% no-repeat; box-shadow: 0 0 0 2px #fff, 0 0 0 3px #d9c6e4; margin-bottom: 3px; }
+.se-stamp b { font-size: 12.5px; font-weight: 800; letter-spacing: .05em; color: var(--se-violet); text-transform: uppercase; }
+.se-stamp small { font-size: 7px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--se-turq); line-height: 1.3; }
+.se-stamp em { margin-top: 3px; font-style: normal; font-size: 10.5px; font-weight: 800; color: var(--se-violet-2); }
+
+/* Partie formulaire */
+.se-panel { position: relative; padding: 30px 40px 34px 52px; }
+.se-form-head { margin-bottom: 26px; }
+#kc-page-title { margin: 0 !important; font-size: 32px !important; font-weight: 800 !important; letter-spacing: -.035em; line-height: 1.12; color: var(--se-ink) !important; }
+.se-subtitle { margin: 8px 0 0; font-size: 14.5px; line-height: 1.55; color: var(--se-text); max-width: 380px; }
+.se-required { margin: 10px 0 0; font-size: 13px; color: var(--se-muted); }
+.se-required .required { color: #c2385f; }
+
+/* Partie cachet / adresse */
+.se-side { position: relative; display: flex; flex-direction: column; padding: 150px 40px 30px 30px; }
+.se-side::before {
+  content: ""; position: absolute; left: 0; top: 160px; bottom: 30px; width: 1px; background: #cdbfb0;
+}
+.se-side-top { position: absolute; left: 26px; top: 150px; }
+
+.se-postmark { position: relative; width: 210px; height: 96px; color: #6f5a80; opacity: .78; }
+.se-postmark-ring { position: absolute; left: 0; top: 0; width: 92px; height: 92px; transform: rotate(-10deg); }
+.se-postmark-ring circle { stroke-width: 1.5; }
+.se-postmark-ring text { fill: currentColor; stroke: none; font: 700 9.5px var(--se-font); letter-spacing: .18em; }
+.se-postmark-date {
+  position: absolute; left: 0; top: 0; width: 92px; height: 92px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; transform: rotate(-10deg);
+  font-size: 10px; font-weight: 600; letter-spacing: .08em;
+}
+.se-postmark-date b { font-size: 15px; font-weight: 800; line-height: 1.1; }
+.se-waves { position: absolute; left: 82px; top: 18px; width: 120px; height: 56px; stroke-width: 1.5; }
+
+.se-address { margin-top: auto; }
+.se-address-label { display: block; margin-bottom: 4px; font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: #8a7a6b; }
+.se-address p {
+  margin: 0; padding: 11px 0 8px; border-bottom: 1px solid #d8cab9;
+  font-size: 15px; font-weight: 600; letter-spacing: -.01em; color: var(--se-violet);
+}
+
+/* Pied de page */
+.se-foot { width: 100%; max-width: 1040px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 12.5px; color: #ffffffa6; }
+.se-foot span { display: inline-flex; align-items: center; gap: 7px; }
+.se-foot svg { width: 14px; height: 14px; color: var(--se-turq-2); }
+.se-stage { justify-content: center; }
+.se-stage > .se-card { margin: 30px 0 34px; }
+.se-foot { max-width: 900px; }
+
+/* Champs */
+.se-panel .form-group, .se-panel .pf-c-form__group { margin: 0 0 20px !important; }
+.se-panel label, .se-panel .pf-c-form__label, .se-panel .pf-c-form__label-text {
+  display: block; margin: 0 0 8px !important; font-size: 13.5px !important; font-weight: 600 !important; color: var(--se-ink) !important;
+}
+.se-panel .pf-c-form-control, .se-panel input[type=text], .se-panel input[type=password], .se-panel input[type=email] {
+  width: 100%; height: 52px !important; padding: 0 16px !important;
+  font: 500 15px var(--se-font) !important; color: var(--se-ink) !important;
+  background: var(--se-field) !important; border: 1px solid var(--se-line) !important; border-radius: 12px !important;
+  box-shadow: 0 1px 2px #17111f0a !important; transition: border-color .15s, box-shadow .15s, background .15s;
+}
+.se-panel .pf-c-form-control:hover { border-color: #d9d0e2 !important; }
+.se-panel .pf-c-form-control:focus, .se-panel input:focus {
+  outline: 0 !important; background: #fff !important; border-color: var(--se-orchid) !important;
+  box-shadow: 0 0 0 4px var(--se-ring) !important;
+}
+.se-panel .pf-c-form-control[aria-invalid=true] { border-color: #e26a8a !important; background: #fff8fa !important; }
+.se-panel .pf-c-form-control[aria-invalid=true]:focus { box-shadow: 0 0 0 4px #e26a8a2b !important; }
+
+/* Mot de passe + œil */
+.se-panel .pf-c-input-group { display: flex; position: relative; background: transparent !important; }
+.se-panel .pf-c-input-group .pf-c-form-control { padding-right: 52px !important; }
+.se-panel .pf-c-input-group .pf-c-button.pf-m-control {
+  position: absolute; right: 6px; top: 6px; height: 40px; width: 40px; padding: 0;
+  border: 0 !important; border-radius: 9px !important; background: transparent !important; color: var(--se-muted) !important;
+}
+.se-panel .pf-c-input-group .pf-c-button.pf-m-control:hover { background: #f3eef8 !important; color: var(--se-violet) !important; }
+.se-panel .pf-c-button::after { display: none !important; }
+
+/* Options */
+#kc-form-options, .se-panel .login-pf-settings { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 13.5px; }
+.se-panel .checkbox label { display: inline-flex; gap: 8px; align-items: center; margin: 0 !important; font-weight: 500 !important; color: var(--se-text) !important; }
+.se-panel a { color: var(--se-violet) !important; font-weight: 700; text-decoration: none !important; }
+.se-panel a:hover { color: var(--se-orchid) !important; }
+
+/* Bouton principal */
+#kc-form-buttons { margin-top: 8px; }
+#kc-login, .se-panel .pf-c-button.pf-m-primary, .se-panel input[type=submit] {
+  width: 100%; height: 52px; border: 0 !important; border-radius: 12px !important; cursor: pointer;
+  font: 700 15.5px var(--se-font) !important; letter-spacing: .01em; color: #fff !important;
+  background: linear-gradient(180deg, #5a3179, var(--se-violet)) !important;
+  box-shadow: 0 1px 0 #ffffff26 inset, 0 1px 2px #17111f33, 0 8px 20px #4a27663d !important;
+  transition: transform .15s, box-shadow .15s, filter .15s;
+}
+#kc-login:hover, .se-panel .pf-c-button.pf-m-primary:hover { filter: brightness(1.12); box-shadow: 0 1px 0 #ffffff26 inset, 0 2px 4px #17111f33, 0 14px 28px #4a27664d !important; }
+#kc-login:active { transform: translateY(1px); }
+#kc-login:focus-visible { outline: 0; box-shadow: 0 0 0 4px var(--se-ring) !important; }
+
+/* Inscription */
+.se-info { margin-top: 28px; }
+#kc-registration-container, #kc-info-wrapper { margin: 0 !important; padding: 0 !important; background: transparent !important; }
+#kc-registration { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; font-size: 14.5px; color: var(--se-text); }
+#kc-registration span { display: contents; }
+.se-info::before {
+  content: ""; display: block; height: 1px; margin-bottom: 24px;
+  background: linear-gradient(90deg, transparent, var(--se-line) 20%, var(--se-line) 80%, transparent);
+}
+
+/* Messages */
+.se-alert {
+  display: flex; align-items: flex-start; gap: 10px; margin-bottom: 22px; padding: 13px 14px;
+  border-radius: 12px; font-size: 14px; line-height: 1.45; border: 1px solid;
+}
+.se-alert-ico { flex-shrink: 0; width: 20px; height: 20px; }
+.se-alert-ico svg { width: 20px; height: 20px; }
+.se-alert-error { background: #fff5f7; border-color: #f7d2dc; color: #a8264c; }
+.se-alert-success { background: #f0faf9; border-color: #c6ebe9; color: #1d6f70; }
+.se-alert-warning { background: #fff9ee; border-color: #f4e0b8; color: #8a5a10; }
+.se-alert-info { background: #f6f1fb; border-color: #e5d8f0; color: var(--se-violet); }
+#input-error, .se-panel .pf-c-form__helper-text.pf-m-error { display: block; margin-top: 8px; font-size: 13px !important; font-weight: 500; color: #c2385f !important; }
+
+/* Libellé + astérisque des champs obligatoires sur la même ligne (inscription, profil) */
+.se-panel .form-group > div:has(> label) { display: flex; align-items: baseline; gap: 3px; margin-bottom: 8px; }
+.se-panel .form-group > div:has(> label) > label { margin: 0 !important; }
+.se-panel .required { color: #c2385f; font-weight: 700; }
+.se-panel .form-group > div { float: none; width: 100%; padding: 0; }
+
+/* Ajustements des champs pour la carte */
+.se-panel .pf-c-form-control, .se-panel input[type=text], .se-panel input[type=password], .se-panel input[type=email] { height: 50px !important; }
+#kc-login, .se-panel .pf-c-button.pf-m-primary, .se-panel input[type=submit] { height: 50px; }
+.se-info::before { background: linear-gradient(90deg, transparent, #e2d8e6 20%, #e2d8e6 80%, transparent); }
+
+/* =============================== RESPONSIVE =============================== */
+@media (max-width: 900px) {
+  .se-card { grid-template-columns: 1fr; max-width: 520px; }
+  .se-side { padding-top: 8px; }
+  .se-side::before { left: 40px; right: 40px; top: 0; bottom: auto; width: auto; height: 1px; background: linear-gradient(90deg, transparent, #d9cfdf 15%, #d9cfdf 85%, transparent); }
+  .se-side-top { display: none; }
+  .se-address { padding-top: 22px; }
+  .se-address p { font-size: 14.5px; padding: 9px 0 7px; }
+}
+@media (max-width: 520px) {
+  .se-stage { padding: 16px 12px 18px; }
+  .se-brand { font-size: 17px; }
+  .se-brand-logo { width: 34px; height: 34px; }
+  .se-lang-opt { padding: 6px 10px; font-size: 12.5px; }
+  .se-stage > .se-card { margin: 26px 0; }
+  .se-panel { padding: 34px 22px 26px; }
+  .se-side { padding: 6px 22px 26px; }
+  .se-address { display: none; }
+  .se-perks { margin-top: 18px; }
+  .se-foot { justify-content: center; text-align: center; }
+}
+
+@keyframes se-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* =============================== STYLE « CARTE » DES CHAMPS =============================== */
+.se-panel label, .se-panel .pf-c-form__label, .se-panel .pf-c-form__label-text {
+  font-size: 11.5px !important; font-weight: 700 !important; letter-spacing: .12em; text-transform: uppercase; color: var(--se-orchid) !important;
+}
+.se-panel .pf-c-form-control, .se-panel input[type=text], .se-panel input[type=password], .se-panel input[type=email] {
+  height: 46px !important; padding: 0 14px !important; border-radius: 8px !important;
+  background: #fffdf8 !important; border: 1px solid #e3d6c6 !important; box-shadow: none !important;
+}
+.se-panel .pf-c-form-control:hover { border-color: #d2c1ae !important; }
+.se-panel .pf-c-form-control:focus, .se-panel input:focus { background: #fff !important; border-color: var(--se-orchid) !important; box-shadow: 0 0 0 4px var(--se-ring) !important; }
+.se-panel .pf-c-input-group .pf-c-button.pf-m-control { top: 3px; color: var(--se-orchid) !important; }
+.se-panel .pf-c-input-group .pf-c-button.pf-m-control:hover { background: #f3eaf6 !important; }
+
+/* Bouton façon billet (encoches) */
+#kc-form-buttons { margin-top: 10px; }
+#kc-login, .se-panel .pf-c-button.pf-m-primary, .se-panel input[type=submit] {
+  height: 50px; border-radius: 10px !important; letter-spacing: .02em;
+  background: linear-gradient(90deg, var(--se-violet) 0%, #7a3f9e 60%, var(--se-orchid) 100%) !important;
+  -webkit-mask: radial-gradient(circle 8px at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle 8px at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat;
+          mask: radial-gradient(circle 8px at 0 50%, #0000 98%, #000) left / 51% 100% no-repeat, radial-gradient(circle 8px at 100% 50%, #0000 98%, #000) right / 51% 100% no-repeat;
+}
+.se-info { margin-top: 20px; }
+.se-info::before { display: none; }
+#kc-registration { font-size: 14px; }
+.se-panel a { color: var(--se-turq) !important; }
+.se-panel a:hover { color: var(--se-violet) !important; }
+.se-panel .se-lang a { color: var(--se-text) !important; }
+.se-panel .se-lang a.is-active { color: #fff !important; }
+
+/* =============================== RESPONSIVE (carte) =============================== */
+@media (max-width: 900px) {
+  .se-card { grid-template-columns: 1fr; max-width: 520px; rotate: none; }
+  .se-side { display: none; }
+  .se-panel { padding: 30px 26px 30px; }
+  .se-stamp { width: 84px; padding: 5px; top: -16px; right: -6px; }
+  .se-stamp-logo { width: 38px; height: 38px; }
+  .se-stamp small { display: none; }
+  #kc-page-title { padding-right: 70px; }
+}
+@media (max-width: 520px) {
+  .se-stage { padding: 28px 14px 18px; }
+  #kc-page-title { font-size: 27px !important; }
+  .se-foot { justify-content: center; text-align: center; }
+}

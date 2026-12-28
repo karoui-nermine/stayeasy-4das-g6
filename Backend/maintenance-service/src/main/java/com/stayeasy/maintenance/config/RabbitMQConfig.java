@@ -22,6 +22,7 @@ public class RabbitMQConfig {
 
     /** Routing keys publiées par Maintenance. */
     public static final String ROUTING_KEY_CREATED = "maintenance.created";
+    public static final String ROUTING_KEY_ASSIGNED = "maintenance.assigned";
     public static final String ROUTING_KEY_COMPLETED = "maintenance.completed";
 
     /** Déclare l'exchange (créé dans RabbitMQ s'il n'existe pas encore). */

@@ -142,7 +142,7 @@ Les endpoints principaux du microservice Colocation comprennent :
 | GET / POST / PUT / DELETE | `/api/v1/feedback` | Gérer les avis |
 | POST | `/api/v1/matching/calculate` | Calculer un score de compatibilité |
 
-Toutes les routes métier requièrent le JWT émis par le service User. Les identifiants utilisateur sont lus dans le jeton et ne sont pas acceptés dans les corps de requête.
+Toutes les routes métier requièrent le JWT émis par Keycloak (realm `stayeasy`). Les identifiants utilisateur sont lus dans le jeton et ne sont pas acceptés dans les corps de requête.
 
 ### Rôles et autorisations
 

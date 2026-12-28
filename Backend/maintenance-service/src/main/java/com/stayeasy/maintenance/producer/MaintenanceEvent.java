@@ -31,6 +31,8 @@ public class MaintenanceEvent {
     /** Le demandeur : Notification l'utilise pour savoir QUI prévenir. */
     private String userId;
     private String technicianId;
+    /** Propriétaire de l'hébergement, prévenu lui aussi (null si Accommodation ne répond pas). */
+    private String ownerId;
 
     public static MaintenanceEvent from(Maintenance m, String eventType) {
         MaintenanceEvent e = new MaintenanceEvent();

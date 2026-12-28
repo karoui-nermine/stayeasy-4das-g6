@@ -18,7 +18,10 @@ import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 @Service
 public class RoomService {
@@ -28,14 +31,17 @@ public class RoomService {
     private final AccommodationRepository accommodationRepository;
     private final RoomProducer roomProducer;
     private final ReservationClient reservationClient;
+    private final EventPublisher eventPublisher;
 
     public RoomService(RoomRepository repository, RoomMapper mapper, AccommodationRepository accommodationRepository,
-                       RoomProducer roomProducer, ReservationClient reservationClient) {
+                       RoomProducer roomProducer, ReservationClient reservationClient,
+                       EventPublisher eventPublisher) {
         this.repository = repository;
         this.mapper = mapper;
         this.accommodationRepository = accommodationRepository;
         this.roomProducer = roomProducer;
         this.reservationClient = reservationClient;
+        this.eventPublisher = eventPublisher;
     }
 
     public List<RoomResponse> findAll(Long accommodationId) {
@@ -129,8 +135,19 @@ public class RoomService {
     }
 
     private void sendRoomAddedNotification(Room room) {
+        Accommodation accommodation = room.getAccommodation();
+        if (accommodation == null) return;
         String message = "Nouvelle chambre ajoutée : " + room.getNumber()
-                + " dans l'hébergement " + room.getAccommodation().getName();
+                + " dans l'hébergement " + accommodation.getName();
         roomProducer.envoyerNotification(message);
+
+        // Événement lu par MS6 Notification pour prévenir le propriétaire.
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("eventId", UUID.randomUUID().toString());
+        payload.put("roomId", room.getId());
+        payload.put("number", room.getNumber());
+        payload.put("name", accommodation.getName());
+        payload.put("ownerId", accommodation.getOwnerId());
+        eventPublisher.publish("room.created", payload);
     }
 }

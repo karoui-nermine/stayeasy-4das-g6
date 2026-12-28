@@ -1,11 +1,13 @@
 package com.stayeasy.maintenance.controller;
 
+import com.stayeasy.maintenance.dto.AccommodationDto;
 import com.stayeasy.maintenance.dto.AssignmentRequest;
 import com.stayeasy.maintenance.dto.MaintenanceDetailsResponse;
 import com.stayeasy.maintenance.dto.MaintenanceRequest;
 import com.stayeasy.maintenance.dto.MaintenanceResponse;
 import com.stayeasy.maintenance.dto.MaintenanceStatsResponse;
 import com.stayeasy.maintenance.dto.MaintenanceUpdateRequest;
+import com.stayeasy.maintenance.dto.RoomDto;
 import com.stayeasy.maintenance.dto.StatusRequest;
 import com.stayeasy.maintenance.dto.SystemStatusResponse;
 import com.stayeasy.maintenance.enums.MaintenanceStatus;
@@ -55,6 +57,23 @@ public class MaintenanceController {
     @GetMapping("/system")
     public SystemStatusResponse system() {
         return systemStatusService.getStatus();
+    }
+
+    @Operation(summary = "0c. Hébergements où signaler un problème (lus chez Accommodation via OpenFeign)")
+    @ApiResponse(responseCode = "200", description = "Hébergements d'Accommodation")
+    @ApiResponse(responseCode = "503", description = "Accommodation indisponible")
+    @GetMapping("/accommodations")
+    public List<AccommodationDto> accommodations() {
+        return service.getAccommodations();
+    }
+
+    @Operation(summary = "0d. Chambres à choisir, ?accommodationId=... facultatif (lues chez Accommodation via OpenFeign)")
+    @ApiResponse(responseCode = "200", description = "Chambres d'Accommodation")
+    @ApiResponse(responseCode = "404", description = "Hébergement introuvable chez Accommodation")
+    @ApiResponse(responseCode = "503", description = "Accommodation indisponible")
+    @GetMapping("/rooms")
+    public List<RoomDto> rooms(@RequestParam(required = false) Long accommodationId) {
+        return service.getRooms(accommodationId);
     }
 
     @Operation(summary = "1. Créer une demande (vérifie la chambre via OpenFeign, publie maintenance.created)")

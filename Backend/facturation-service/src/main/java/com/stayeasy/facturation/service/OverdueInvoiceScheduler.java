@@ -14,7 +14,9 @@ public class OverdueInvoiceScheduler {
         this.invoiceService = invoiceService;
     }
 
-    @Scheduled(fixedDelayString = "${app.invoice.overdue-check-interval:PT5M}")
+    /** @Scheduled seul ne comprend pas « 5m » (écriture du fichier .env) : la durée est convertie, « PT5M » marche aussi. */
+    @Scheduled(fixedDelayString = "#{T(org.springframework.boot.convert.DurationStyle)"
+            + ".detectAndParse('${app.invoice.overdue-check-interval:PT5M}').toMillis()}")
     public void run() {
         invoiceService.runOverdueCheckInternal();
     }

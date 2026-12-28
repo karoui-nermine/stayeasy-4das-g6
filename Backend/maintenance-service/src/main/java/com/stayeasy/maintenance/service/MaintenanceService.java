@@ -1,6 +1,7 @@
 package com.stayeasy.maintenance.service;
 
 import com.stayeasy.maintenance.client.AccommodationClient;
+import com.stayeasy.maintenance.dto.AccommodationDto;
 import com.stayeasy.maintenance.dto.MaintenanceDetailsResponse;
 import com.stayeasy.maintenance.dto.MaintenanceRequest;
 import com.stayeasy.maintenance.dto.MaintenanceResponse;
@@ -32,12 +33,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalDouble;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * Logique métier des demandes de maintenance.
  *
  * Communication avec les autres microservices :
- *  - SCÉNARIO 1 (synchrone, OpenFeign) : à la création, on demande à Accommodation si la chambre
+ *  - SCÉNARIO 1 (synchrone, OpenFeign) : Maintenance n'a aucune chambre à elle. Elle demande à
+ *    Accommodation les hébergements et leurs chambres, l'utilisateur en choisit une. À la création, on demande à Accommodation si la chambre
  *    existe. Si elle n'existe pas -> demande refusée (404). Si Accommodation ne répond pas -> 503.
  *    Si sa réponse est illisible -> 502. GET /{id}/details renvoie la demande enrichie avec sa chambre.
  *  - SCÉNARIO 2 (asynchrone, RabbitMQ) : à la création et à la fin d'une intervention, on publie
@@ -135,6 +138,20 @@ public class MaintenanceService {
     }
 
     // =====================================================================
+    //  CHOIX DE LA CHAMBRE  (scénario 1 : la liste vient d'Accommodation)
+    // =====================================================================
+
+    /** Hébergements d'Accommodation : première étape du choix de la chambre. */
+    public List<AccommodationDto> getAccommodations() {
+        return fetchList("hébergements", null, accommodationClient::getAccommodations);
+    }
+
+    /** Chambres existant réellement chez Accommodation, pour un hébergement ou toutes. */
+    public List<RoomDto> getRooms(Long accommodationId) {
+        return fetchList("chambres", accommodationId, () -> accommodationClient.getRooms(accommodationId));
+    }
+
+    // =====================================================================
     //  CRÉATION  (scénario 1 + scénario 2)
     // =====================================================================
 
@@ -152,7 +169,7 @@ public class MaintenanceService {
         saved = syncRoomStatus(saved, ROOM_IN_MAINTENANCE);
 
         // 4) SCÉNARIO 2 - RabbitMQ : on publie "maintenance.created", sans attendre de réponse
-        producer.publishCreated(saved);
+        producer.publishCreated(saved, findOwnerId(saved.getRoomId()));
 
         return mapper.toResponse(saved);
     }
@@ -189,7 +206,9 @@ public class MaintenanceService {
         ensureNotClosed(m);
         m.setAssignedTechnicianId(technicianId);
         log.info("Technicien {} affecte a la demande #{}", technicianId, id);
-        return mapper.toResponse(repository.save(m));
+        Maintenance saved = repository.save(m);
+        producer.publishAssigned(saved, findOwnerId(saved.getRoomId()));
+        return mapper.toResponse(saved);
     }
 
     public MaintenanceResponse changeStatus(Long id, MaintenanceStatus newStatus) {
@@ -224,7 +243,7 @@ public class MaintenanceService {
         saved = releaseRoom(saved);
 
         // SCÉNARIO 2 - RabbitMQ : on publie "maintenance.completed"
-        producer.publishCompleted(saved);
+        producer.publishCompleted(saved, findOwnerId(saved.getRoomId()));
 
         return mapper.toResponse(saved);
     }
@@ -261,6 +280,35 @@ public class MaintenanceService {
             throw new ServiceUnavailableException(
                     "Le service Accommodation est indisponible : impossible de vérifier la chambre " + roomId
                             + ". Réessayez plus tard.");
+        }
+    }
+
+    /** Liste demandée à Accommodation, avec la même gestion des erreurs que fetchRoom. */
+    private <T> List<T> fetchList(String what, Long accommodationId, Supplier<List<T>> call) {
+        try {
+            List<T> list = call.get();
+            log.info("[Feign] {} {} recus d'Accommodation", list.size(), what);
+            return list;
+        } catch (FeignException.NotFound e) {
+            throw new ResourceNotFoundException("L'hébergement " + accommodationId + " n'existe pas chez Accommodation");
+        } catch (DecodeException e) {
+            log.error("[Feign] Liste des {} illisible : {}", what, e.getMessage());
+            throw new BadGatewayException("Réponse illisible du service Accommodation (" + what + ")");
+        } catch (FeignException e) {
+            log.error("[Feign] Accommodation injoignable ({}) : {}", e.status(), e.getMessage());
+            throw new ServiceUnavailableException(
+                    "Le service Accommodation est indisponible : impossible de charger les " + what + ". Réessayez plus tard.");
+        }
+    }
+
+    /** Propriétaire de la chambre, à prévenir par Notification. NON bloquant : null si Accommodation ne répond pas. */
+    private String findOwnerId(Long roomId) {
+        try {
+            Long accommodationId = accommodationClient.getRoom(roomId).getAccommodationId();
+            return accommodationId == null ? null : accommodationClient.getAccommodation(accommodationId).getOwnerId();
+        } catch (FeignException e) {
+            log.warn("[Feign] Proprietaire de la chambre {} introuvable : {}", roomId, e.getMessage());
+            return null;
         }
     }
 

@@ -24,6 +24,8 @@ const ICONS = {
   user: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
   card: 'M3 6h18v13H3zM3 10h18',
   columns: 'M4 4h4v16H4zM10 4h4v11h-4zM16 4h4v7h-4z',
+  pin: 'M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  star: 'M12 3l2.7 5.6 6.1.8-4.5 4.2 1.2 6L12 16.7 6.500 19.600l1.200-6L3.200 9.400l6.100-.8z',
   list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01'
 };
 export type IconName = keyof typeof ICONS;

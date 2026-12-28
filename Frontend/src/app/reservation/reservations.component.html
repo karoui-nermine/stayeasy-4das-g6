@@ -36,27 +36,12 @@
     <div class="notice notice-ok" role="status">{{ success }}</div>
   }
 
-  <section class="stats-grid" aria-label="Statistiques des réservations">
-    <article class="stat-card">
-      <span class="stat-icon" aria-hidden="true">🗓️</span>
-      <div><strong>{{ items.length }}</strong><span>Réservations</span></div>
-    </article>
-    <article class="stat-card">
-      <span class="stat-icon" aria-hidden="true">⌛</span>
-      <div><strong>{{ pendingCount }}</strong><span>En attente</span></div>
-    </article>
-    <article class="stat-card">
-      <span class="stat-icon" aria-hidden="true">✅</span>
-      <div><strong>{{ confirmedCount }}</strong><span>Confirmées</span></div>
-    </article>
-    <article class="stat-card">
-      <span class="stat-icon" aria-hidden="true">💰</span>
-      <div>
-        <strong>{{ totalAmount | number:'1.0-2' }}</strong>
-        <span>Montant total (DT)</span>
-      </div>
-    </article>
-  </section>
+  @if (!showForm && !loading) {
+    <app-stay-stats [data]="stats" heading="Statistiques des réservations"
+      [caption]="isOwner ? 'Toutes les réservations enregistrées.' : 'Calculées sur vos réservations.'"
+      monthsTitle="Arrivées par mois" partsTitle="Répartition par statut" rankTitle="Nuits par hébergement"
+      emptyText="Les graphiques apparaîtront avec la première réservation."></app-stay-stats>
+  }
 
   @if (showForm) {
     <section class="form-card" aria-labelledby="booking-form-title">
@@ -93,11 +78,13 @@
                   [attr.aria-invalid]="invalid('roomId')">
                   <option [ngValue]="null" disabled>{{ loadingRooms ? 'Chargement des chambres...' : 'Choisir un hébergement et une chambre' }}</option>
                   <option *ngFor="let room of rooms" [ngValue]="room.id">{{ roomLabel(room) }}</option>
+                  <option *ngFor="let room of unavailableRooms" [ngValue]="room.id" disabled>{{ roomLabel(room) }} · {{ roomStatusLabel(room) }}</option>
                 </select>
               </div>
               @if (invalid('roomId')) {
                 <span class="err" role="alert">Choisissez une chambre disponible.</span>
               }
+              <span class="field-hint" *ngIf="roomsHint" role="status">{{ roomsHint }}</span>
               <span class="err" *ngIf="roomError" role="alert">{{ roomError }}</span>
               <button class="room-login" *ngIf="roomError && roomError.includes('Connectez-vous')"
                 type="button" (click)="loginRequested.emit()">Se connecter</button>

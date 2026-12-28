@@ -193,40 +193,6 @@
 .notice-error { background: #fdecea; color: #a93226; }
 .notice-ok { background: #d9f4f0; color: #13796f; }
 
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 18px;
-  margin-bottom: 27px;
-}
-
-.stat-card {
-  display: flex;
-  align-items: center;
-  gap: 17px;
-  min-height: 112px;
-  padding: 21px 23px;
-  border: 1px solid rgba(255, 255, 255, .85);
-  border-radius: 28px;
-  background: #fff;
-  box-shadow: 0 14px 30px #4a276617;
-}
-
-.stat-icon {
-  display: grid;
-  flex: 0 0 58px;
-  width: 58px;
-  height: 58px;
-  place-items: center;
-  border-radius: 19px;
-  background: #f3eaf7;
-  font-size: 25px;
-}
-
-.stat-card div { display: grid; gap: 4px; min-width: 0; }
-.stat-card strong { color: var(--purple); font-size: clamp(23px, 2.2vw, 31px); line-height: 1; }
-.stat-card div span { color: var(--muted); font-size: 14px; }
-
 .form-card,
 .reservations-panel {
   margin-bottom: 27px;
@@ -594,7 +560,6 @@
 .empty-filter { min-height: 130px; }
 
 @media (max-width: 1100px) {
-  .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .booking-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .form-layout { grid-template-columns: minmax(220px, .75fr) minmax(0, 1.25fr); }
 }
@@ -614,10 +579,6 @@
   .page-head { flex-direction: column; align-items: stretch; gap: 14px; }
   .page-head .new-booking { align-self: flex-start; }
   .hero-banner { min-height: 180px; padding: 25px; }
-  .stats-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
-  .stat-card { min-height: 92px; gap: 10px; padding: 14px 12px; border-radius: 20px; }
-  .stat-icon { flex-basis: 42px; width: 42px; height: 42px; border-radius: 14px; font-size: 20px; }
-  .stat-card div span { font-size: 12px; }
   .form-card, .reservations-panel { padding: 20px 16px; border-radius: 23px; }
   .fields-grid { grid-template-columns: 1fr; gap: 15px; }
   .field-wide { grid-column: auto; }

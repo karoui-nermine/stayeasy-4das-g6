@@ -5,6 +5,7 @@ import { forkJoin, Observable } from 'rxjs';
 import { Accommodation, AccommodationService, Room } from '../accommodation.service';
 import { AuthService } from '../auth.service';
 import { destinationPhotoUrl } from '../destination-photo';
+import { StayStats, StayStatsComponent, average, byMonth, nightsBetween, rank } from '../stay-stats.component';
 import { Reservation, ReservationService, ReservationStatus } from './reservation.service';
 
 type ReservationFilter = 'ALL' | 'PENDING' | 'CONFIRMED' | 'CANCELLED';
@@ -13,7 +14,7 @@ type ReservationSort = 'arrival-asc' | 'arrival-desc' | 'amount-desc' | 'amount-
 @Component({
     selector: 'app-reservations',
     standalone: true,
-    imports: [CommonModule, FormsModule, ReactiveFormsModule],
+    imports: [CommonModule, FormsModule, ReactiveFormsModule, StayStatsComponent],
     templateUrl: './reservations.component.html',
     styleUrls: ['./reservations.component.scss']
 })
@@ -82,20 +83,43 @@ export class ReservationsComponent implements OnInit, OnChanges, OnDestroy {
         if (this.heroTimer !== undefined) window.clearInterval(this.heroTimer);
     }
 
-    get pendingCount() {
-        return this.items.filter(r => r.status === 'PENDING').length;
-    }
-
     get isOwner() {
         return this.auth.hasRole('PROPRIETAIRE');
     }
 
-    get confirmedCount() {
-        return this.items.filter(r => r.status === 'CONFIRMED').length;
+    private statsKey: unknown[] = [];
+    private statsCache!: StayStats;
+    /** Recalculées seulement quand les réservations ou les hébergements changent ; les annulées ne comptent pas dans les séjours. */
+    get stats(): StayStats {
+        const key = [this.items, this.allRooms];
+        if (key.some((value, i) => value !== this.statsKey[i])) {
+            this.statsKey = key;
+            const count = (status: ReservationStatus) => this.items.filter(r => r.status === status).length;
+            const kept = this.items.filter(r => r.status !== 'CANCELLED');
+            const nights = kept.map(r => nightsBetween(r.checkIn, r.checkOut));
+            const paid = this.items.filter(r => r.status === 'CONFIRMED').reduce((sum, r) => sum + Number(r.totalAmount ?? 0), 0);
+            this.statsCache = {
+                figures: [
+                    { label: 'Réservations', value: this.items.length, hint: `${count('PENDING')} en attente de paiement` },
+                    { label: 'Nuits réservées', value: nights.reduce((a, b) => a + b, 0), hint: `${average(nights).toLocaleString('fr-FR')} nuits par séjour en moyenne` },
+                    { label: 'Taux de confirmation', value: this.items.length ? Math.round(count('CONFIRMED') / this.items.length * 100) : 0, unit: '%', hint: `${count('CONFIRMED')} sur ${this.items.length}` },
+                    { label: 'Montant confirmé', value: Math.round(paid), unit: 'DT', hint: 'Réservations confirmées uniquement' }
+                ],
+                parts: [
+                    { label: 'Confirmées', value: count('CONFIRMED'), color: '#0a9c9e' },
+                    { label: 'En attente', value: count('PENDING'), color: '#d9851a' },
+                    { label: 'Annulées', value: count('CANCELLED'), color: '#d64f6f' }
+                ],
+                months: byMonth(kept.map(r => r.checkIn)),
+                ranking: rank(kept.map(r => this.stayName(r.roomId)), i => nights[i])
+            };
+        }
+        return this.statsCache;
     }
 
-    get totalAmount() {
-        return this.items.reduce((sum, r) => sum + (typeof r.totalAmount === 'number' ? r.totalAmount : 0), 0);
+    private stayName(roomId: number): string {
+        const room = this.allRooms.find(item => item.id === roomId);
+        return this.accommodations.find(item => item.id === room?.accommodationId)?.name ?? `Chambre ${roomId}`;
     }
 
     get filteredItems() {
@@ -253,6 +277,25 @@ export class ReservationsComponent implements OnInit, OnChanges, OnDestroy {
                 if (e?.status === 401) this.loginRequested.emit();
             }
         });
+    }
+
+    /** Chambres existantes mais non réservables : affichées grisées avec leur statut. */
+    get unavailableRooms(): Room[] {
+        return this.allRooms.filter(room => !this.rooms.some(r => r.id === room.id));
+    }
+
+    get roomsHint(): string {
+        if (this.loadingRooms || this.roomError || this.rooms.length) return '';
+        return this.allRooms.length
+            ? 'Aucune chambre disponible pour le moment. Le propriétaire peut changer leur statut dans « Chambres ».'
+            : 'Aucune chambre enregistrée. Un propriétaire doit d’abord en ajouter une dans « Chambres ».';
+    }
+
+    roomStatusLabel(room: Room): string {
+        const labels: Record<string, string> = {
+            OCCUPEE: 'Occupée', EN_MAINTENANCE: 'En maintenance', HORS_SERVICE: 'Hors service', PARTAGEE: 'Partagée'
+        };
+        return labels[room.status] ?? room.status;
     }
 
     invalid(name: string) {

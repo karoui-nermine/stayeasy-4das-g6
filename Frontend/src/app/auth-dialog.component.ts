@@ -71,10 +71,13 @@ export type AuthMode = 'login' | 'register';
                   {{showPassword ? t('hide') : t('show')}}
                 </button>
                 </span>
+                <small class="password-rule" *ngIf="mode === 'register'" aria-live="polite"
+                  [class.bad]="password && password.length < 10" [class.ok]="password.length >= 10">{{t('passwordRule')}}{{password && password.length < 10 ? ' (' + password.length + '/10)' : ''}}</small>
               </label>
               <label *ngIf="mode === 'register'">{{t('confirmPassword')}}
                 <input name="confirmPassword" type="password" [(ngModel)]="confirmPassword" required minlength="10"
                   maxlength="128" autocomplete="new-password" placeholder="••••••••••">
+                <small class="field-error" *ngIf="password.length >= 10 && confirmPassword && confirmPassword !== password">{{t('passwordMismatch')}}</small>
               </label>
 
               <p class="error" *ngIf="error" role="alert">{{error}}</p>
@@ -145,11 +148,14 @@ export type AuthMode = 'login' | 'register';
     .name-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
     .submit{display:flex;align-items:center;justify-content:center;gap:9px;margin-top:4px;padding:13px 18px;border:0;border-radius:5px;background:linear-gradient(100deg,#573183,#9152a2);color:#fff;font:inherit;font-size:10px;font-weight:900;letter-spacing:.14em;cursor:pointer}
     .submit span{font-size:15px}
-    .submit:disabled{opacity:.58;cursor:wait}
+    .submit:disabled{opacity:.58;cursor:not-allowed}
     .submit:not(:disabled):hover{transform:translateY(-2px);box-shadow:0 8px 18px #57318335}
     .submit{transition:transform .2s,box-shadow .2s}
     .loading-spinner{width:13px;height:13px;border:2px solid #ffffff70;border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
     .error{margin:0;color:#a52a3a;font-size:12px}
+    .password-rule{color:#796e7e;font-size:10px;font-weight:600}
+    .password-rule.bad{color:#a52a3a}
+    .password-rule.ok{color:#1f7d7f}
     .field-error{color:#a52a3a;font-size:10px;font-weight:600}
     .switch{display:flex;flex-wrap:wrap;gap:4px;margin:17px 0 0;color:#8a808c;font-size:10px}
     .switch button{padding:0;border:0;background:none;color:#428a91;font:inherit;font-weight:800;text-decoration:underline;cursor:pointer}
@@ -199,7 +205,7 @@ export class AuthDialogComponent {
   prenom = '';
   telephone = '';
   role: 'VOYAGEUR_ETUDIANT' | 'PROPRIETAIRE' | 'EQUIPE_TECHNIQUE' = 'VOYAGEUR_ETUDIANT';
-  error = '';
+  @Input() error = '';
   busy = false;
   showPassword = false;
   language: 'fr' | 'en' | 'ar' = 'fr';
@@ -221,7 +227,7 @@ export class AuthDialogComponent {
       postcardTo: 'À l’attention de', postcardGreeting: 'Chers voyageurs,',
       postcardLine1: 'Maisons d’hôtes & cabanes', postcardLine2: 'Colocations & belles rencontres',
       postcardLine3: 'Escapades en Tunisie', postcardSignoff: 'On vous attend !',
-      postcardFooter: 'STAYEASY · TUNISIE', passwordMismatch: 'Les mots de passe ne correspondent pas.',
+      postcardFooter: 'STAYEASY · TUNISIE', passwordRule: '10 caractères minimum', passwordMismatch: 'Les mots de passe ne correspondent pas.',
       unexpected: 'Une erreur est survenue.',
       invalidEmail: 'Saisissez une adresse e-mail valide.',
       serviceTimeout: 'Le service met trop de temps à répondre. Réessayez dans un instant.',
@@ -246,7 +252,7 @@ export class AuthDialogComponent {
       postcardTo: 'Dear', postcardGreeting: 'Dear travellers,',
       postcardLine1: 'Guest houses & cabins', postcardLine2: 'Shared stays & new friends',
       postcardLine3: 'Getaways in Tunisia', postcardSignoff: 'We look forward to seeing you!',
-      postcardFooter: 'STAYEASY · TUNISIA', passwordMismatch: 'Passwords do not match.',
+      postcardFooter: 'STAYEASY · TUNISIA', passwordRule: 'At least 10 characters', passwordMismatch: 'Passwords do not match.',
       unexpected: 'Something went wrong.',
       invalidEmail: 'Enter a valid email address.',
       serviceTimeout: 'The service is taking too long to respond. Please try again.',
@@ -271,7 +277,7 @@ export class AuthDialogComponent {
       postcardTo: 'إلى', postcardGreeting: 'أعزائي المسافرين،',
       postcardLine1: 'بيوت ضيافة وأكواخ', postcardLine2: 'إقامات مشتركة ولقاءات جميلة',
       postcardLine3: 'رحلات في تونس', postcardSignoff: 'نتطلع إلى لقائكم!',
-      postcardFooter: 'STAYEASY · تونس', passwordMismatch: 'كلمتا المرور غير متطابقتين.',
+      postcardFooter: 'STAYEASY · تونس', passwordRule: '10 أحرف على الأقل', passwordMismatch: 'كلمتا المرور غير متطابقتين.',
       unexpected: 'حدث خطأ ما.',
       invalidEmail: 'أدخل عنوان بريد إلكتروني صالحًا.',
       serviceTimeout: 'الخدمة تستغرق وقتًا طويلًا للرد. حاول مرة أخرى.',

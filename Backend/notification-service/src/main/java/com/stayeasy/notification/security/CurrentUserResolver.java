@@ -37,7 +37,7 @@ public class CurrentUserResolver {
             byte[] json = Base64.getUrlDecoder().decode(parts[1]);
             JsonNode claims = objectMapper.readTree(new String(json, StandardCharsets.UTF_8));
             List<String> roles = new ArrayList<>();
-            claims.path("realm_access").path("roles").forEach(r -> roles.add(r.asText()));
+            claims.path("resource_access").path("apiGateway").path("roles").forEach(r -> roles.add(r.asText()));
             return Optional.of(new CurrentUser(
                     claims.path("sub").asText(null),
                     claims.path("preferred_username").asText(null),

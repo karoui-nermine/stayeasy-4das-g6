@@ -5,9 +5,9 @@ import { MaintenanceService } from './maintenance.service';
 import { MtIconComponent } from './mt-icon.component';
 import { AuthService } from '../auth.service';
 import {
-  ApiError, AppNotification, Maintenance, MaintenanceDetails, MaintenanceForm, MaintenancePriority,
+  Accommodation, ApiError, AppNotification, Maintenance, MaintenanceDetails, MaintenanceForm, MaintenancePriority,
   MaintenanceStats, MaintenanceStatus, MaintenanceType, PRIORITY_INFO, PRIORITY_ORDER, Room,
-  STATUS_INFO, STATUS_ORDER, TECHNICIANS, TYPE_INFO, TYPE_ORDER, canMoveTo
+  STATUS_INFO, STATUS_ORDER, Technician, TYPE_INFO, TYPE_ORDER, canMoveTo
 } from './maintenance.models';
 
 /** Les 2 pages de la rubrique (adresse : #maintenance et #maintenance/suivi). */
@@ -27,8 +27,8 @@ const STEPS = [
   { photo: 'technicien', icon: 'wrench', tone: 'violet', title: 'Un technicien intervient',
     text: 'Il est affecté à la demande puis démarre la réparation : la demande passe « En cours ».',
     alt: 'Technicien tenant un outil devant un mur d’outils' },
-  { photo: 'notification', icon: 'check', tone: 'turq', title: 'Le client est prévenu',
-    text: 'Réparation terminée : la chambre redevient disponible et le client reçoit une notification.',
+  { photo: 'notification', icon: 'check', tone: 'turq', title: 'Tout le monde est prévenu',
+    text: 'Réparation terminée : la chambre redevient disponible ; le propriétaire et le technicien reçoivent une notification.',
     alt: 'Personne consultant son téléphone' },
 ];
 
@@ -63,7 +63,8 @@ export class MaintenanceComponent implements OnInit {
   readonly typeInfo = TYPE_INFO;
   readonly priorityOrder = PRIORITY_ORDER;
   readonly priorityInfo = PRIORITY_INFO;
-  readonly technicians = TECHNICIANS;
+  technicians: Technician[] = [];
+  techniciansError = '';
   readonly pages = PAGES;
   readonly steps = STEPS;
   readonly statusBadge = STATUS_BADGE;
@@ -76,6 +77,7 @@ export class MaintenanceComponent implements OnInit {
   // Données
   items: Maintenance[] = [];
   stats: MaintenanceStats | null = null;
+  homes: Accommodation[] = [];
   rooms: Room[] = [];
   roomsError = '';
   loading = false;
@@ -90,7 +92,7 @@ export class MaintenanceComponent implements OnInit {
   // Formulaire de création
   createOpen = false;
   form: MaintenanceForm = this.emptyForm();
-  manualRoom = false;
+  accommodationId: number | null = null;
   submitting = false;
   formError = '';
 
@@ -122,6 +124,7 @@ export class MaintenanceComponent implements OnInit {
     this.view = this.viewFromUrl();
     await this.refresh();
     void this.loadRooms();
+    void this.loadTechnicians();
   }
 
   // =====================================================================
@@ -165,15 +168,36 @@ export class MaintenanceComponent implements OnInit {
     }
   }
 
-  /** Chambres de l'hôtel, pour choisir la chambre dans le formulaire. */
+  /** Hébergements et chambres du service Accommodation, pour choisir la chambre dans le formulaire. */
   async loadRooms(): Promise<void> {
     try {
-      this.rooms = await this.api.rooms();
+      const [homes, rooms] = await Promise.all([this.api.accommodations(), this.api.rooms()]);
+      this.homes = homes;
+      this.rooms = rooms;
       this.roomsError = '';
+      // un seul hébergement possible : il est choisi d'office
+      if (!this.accommodationId && this.accommodations.length === 1) this.pickAccommodation(this.accommodations[0].id);
     } catch (e) {
+      this.homes = [];
       this.rooms = [];
       this.roomsError = (e as ApiError).message;
     }
+  }
+
+  /** Un propriétaire ne voit que ses hébergements ; l'équipe technique les voit tous. */
+  get accommodations(): Accommodation[] {
+    return this.auth.hasRole('PROPRIETAIRE') ? this.homes.filter(a => a.ownerId === this.auth.userId) : this.homes;
+  }
+
+  get roomChoices(): Room[] { return this.rooms.filter(r => r.accommodationId === this.accommodationId); }
+
+  pickAccommodation(id: number | null): void {
+    this.accommodationId = id;
+    this.form.roomId = null;
+  }
+
+  accommodationName(id: number | undefined): string {
+    return this.homes.find(a => a.id === id)?.name ?? (id ? `#${id}` : '—');
   }
 
   // =====================================================================
@@ -199,12 +223,11 @@ export class MaintenanceComponent implements OnInit {
     this.formError = '';
     const f = this.form;
     if (!f.title.trim()) { this.formError = 'Donnez un titre au problème.'; return; }
-    if (!f.roomId || f.roomId < 1) { this.formError = 'Choisissez une chambre.'; return; }
-    if (!f.reporterId.trim()) { this.formError = 'Indiquez qui signale le problème (ex. user-01).'; return; }
+    if (!f.roomId || f.roomId < 1) { this.formError = 'Choisissez un hébergement puis une chambre.'; return; }
 
     this.submitting = true;
     try {
-      const created = await this.api.create({ ...f, title: f.title.trim(), roomId: Number(f.roomId) });
+      const created = await this.api.create({ ...f, title: f.title.trim(), roomId: Number(f.roomId), reporterId: this.auth.userId });
       this.toast('ok', `Demande #${created.id} enregistrée`, 'Elle attend dans « En attente ». Prochaine étape : affecter un technicien.');
       this.createOpen = false;
       this.form = this.emptyForm();
@@ -254,10 +277,10 @@ export class MaintenanceComponent implements OnInit {
   async complete(m: Maintenance): Promise<void> {
     const updated = await this.run(m.id, () => this.api.complete(m.id));
     if (!updated) return;
-    this.toast('ok', 'Intervention terminée', `#${m.id} → Terminée. ${m.reporterId} va recevoir une notification.`);
+    this.toast('ok', 'Intervention terminée', `#${m.id} → Terminée. Les personnes concernées sont prévenues.`);
     await this.afterChange(updated);
     // la notification arrive quelques instants plus tard : on rafraîchit la fiche si elle est ouverte
-    if (this.selected?.id === m.id) { await sleep(1500); void this.loadInbox(m.reporterId); }
+    if (this.selected?.id === m.id) { await sleep(1500); void this.loadInbox(m); }
   }
 
   async saveEdit(m: Maintenance): Promise<void> {
@@ -302,7 +325,7 @@ export class MaintenanceComponent implements OnInit {
     this.editing = false;
     this.confirmDelete = false;
     this.technicianId = m.assignedTechnicianId ?? '';
-    void this.loadInbox(m.reporterId);
+    void this.loadInbox(m);
     try {
       const d = await this.api.details(m.id);
       if (this.selected?.id === m.id) this.details = d;
@@ -311,10 +334,24 @@ export class MaintenanceComponent implements OnInit {
     }
   }
 
-  async loadInbox(userId: string): Promise<void> {
+  /** Comptes « Équipe technique » à qui confier une intervention. */
+  async loadTechnicians(): Promise<void> {
+    this.techniciansError = '';
+    try {
+      this.technicians = await this.api.technicians();
+    } catch {
+      this.techniciansError = 'Liste des techniciens indisponible : redémarrez user-service (8087).';
+    }
+  }
+
+  /** Notifications de l'utilisateur connecté qui parlent de cette demande (« … #12 … »). */
+  async loadInbox(m: Maintenance): Promise<void> {
     this.inboxError = '';
     try {
-      this.inbox = (await this.api.notifications(userId)).sort((a, b) => b.id - a.id);
+      const about = new RegExp(`#${m.id}(?!\\d)`);
+      const all = await this.api.notifications(this.auth.userId);
+      if (this.selected?.id !== m.id) return;
+      this.inbox = all.filter(n => n.type === 'MAINTENANCE' && about.test(n.message ?? '')).sort((a, b) => b.id - a.id);
     } catch (e) {
       this.inbox = [];
       this.inboxError = (e as ApiError).message;
@@ -494,10 +531,15 @@ export class MaintenanceComponent implements OnInit {
     }
   }
 
+  /** Nom affiché à la place de l'identifiant du compte. */
+  personName(id: string): string {
+    if (id === this.auth.userId) return `${this.auth.username} (vous)`;
+    return this.technicians.find(t => t.id === id)?.name ?? (/^\d+$/.test(id) ? `Compte n°${id}` : id);
+  }
+
   techName(id: string | null | undefined): string {
     if (!id) return '';
-    const t = TECHNICIANS.find(x => x.id === id);
-    return t ? `${t.name} (${t.id})` : id;
+    return this.personName(id);
   }
 
   /** « il y a 5 min », « il y a 2 h », « il y a 3 j » */
@@ -537,8 +579,6 @@ export class MaintenanceComponent implements OnInit {
     void this.loadRooms();
   }
 
-  pickRoom(room: Room): void { this.form.roomId = room.id; this.manualRoom = false; }
-
   /** Message en bas de l'écran ; link = bouton « Voir le suivi » (affiché hors de la page Suivi). */
   toast(kind: Toast['kind'], title: string, text: string, link = true): void {
     const t = { id: this.toastId++, kind, title, text, link };
@@ -549,6 +589,6 @@ export class MaintenanceComponent implements OnInit {
   trackById(_: number, m: { id: number }): number { return m.id; }
 
   private emptyForm(): MaintenanceForm {
-    return { title: '', description: '', type: 'PLOMBERIE', priority: 'MEDIUM', roomId: null, reporterId: 'user-01' };
+    return { title: '', description: '', type: 'PLOMBERIE', priority: 'MEDIUM', roomId: null, reporterId: '' };
   }
 }

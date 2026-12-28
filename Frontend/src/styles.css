@@ -23,9 +23,11 @@ body{margin:0;background:var(--bg);min-height:100vh}
 .sidebar>button.active::before{content:'';position:absolute;left:-16px;top:10px;bottom:10px;width:4px;border-radius:0 4px 4px 0;background:linear-gradient(180deg,var(--turq-2),#f3c9ff)}
 .sidebar>button.active svg{opacity:1;color:var(--turq-2)}
 .badge{min-width:22px;height:22px;padding:0 7px;border-radius:11px;background:var(--turq-2);color:#0f3d3e;font-size:11px;font-weight:800;display:inline-grid;place-items:center}
-.user{margin-top:auto;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:11px;padding:12px;border-radius:16px;background:#ffffff10;border:1px solid #ffffff1a}
+.user{margin-top:auto;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:11px;padding:12px;border-radius:16px;background:#ffffff10;border:1px solid #ffffff1a}
 .avatar{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-weight:800;font-size:15px;text-transform:uppercase;color:#4a2766;background:linear-gradient(135deg,#f3c9ff,#5fd0cd)}
 .user b{display:block;font-size:13.5px;text-transform:capitalize}
+.user-id{min-width:0}
+.user-id b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .user small{display:block;font-size:11.5px;color:#ffffff8c}
 .logout{width:34px;height:34px;display:grid;place-items:center;border:0;border-radius:10px;background:transparent;color:#ffffffa6;cursor:pointer;transition:background .15s,color .15s}
 .logout svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -87,6 +89,7 @@ footer{text-align:center;color:var(--text-soft);font-size:12px;margin:28px}
 .np-item[data-kind=payment]{--c:#2a9d9f;--s:#e3f4f4}
 .np-item[data-kind=maintenance]{--c:#d9851a;--s:#fdf1df}
 .np-item[data-kind=colocation]{--c:#9b5fb0;--s:#f6eafa}
+.np-item[data-kind=accommodation]{--c:#3f6fd1;--s:#e8eefb}
 .np-item[data-kind=system]{--c:#6f6280;--s:#f1eef4}
 .np-ico{position:relative;width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:var(--s);color:var(--c)}
 .np-ico svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -100,4 +103,34 @@ footer{text-align:center;color:var(--text-soft);font-size:12px;margin:28px}
 .np-empty{padding:34px 18px;text-align:center;font-size:13.5px;color:#8f8799}
 .np-all{display:block;width:100%;padding:13px;border:0;border-top:1px solid #f1ecf5;background:#fbf9fc;font:700 13.5px inherit;font-family:inherit;color:#4a2766;cursor:pointer}
 .np-all:hover{background:#f4eef8}
-@keyframes np-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@keyframes np-in{from{opacity:0;transform:translateY(-10px) scale(.94)}to{opacity:1;transform:none}}
+.notif-pop{transform-origin:calc(100% - 22px) 0;animation:np-in .32s cubic-bezier(.34,1.4,.64,1)}
+.bell-btn{transition:border-color .2s,color .2s,background .25s,transform .2s}
+.bell-btn:active{transform:scale(.92)}
+.bell-btn svg{transform-origin:50% 10%}
+.bell-btn:hover svg{animation:np-ring .7s ease}
+.bell-btn.ringing svg{animation:np-ring-loop 6s ease 1s infinite}
+.bell-btn.ringing i::after{content:'';position:absolute;inset:0;border-radius:50%;background:#e2557f;animation:np-ping 2s ease-out infinite}
+.np-item{animation:np-row .42s cubic-bezier(.2,.8,.2,1) calc(60ms + var(--i,0)*45ms) backwards;transition:background .2s,transform .25s cubic-bezier(.2,.8,.2,1)}
+.np-item:hover{transform:translateX(4px)}
+.np-ico{transition:transform .35s cubic-bezier(.34,1.56,.64,1),background .25s,color .25s}
+.np-item:hover .np-ico{transform:rotate(-8deg) scale(1.06);background:var(--c);color:#fff}
+.np-item.unread{background:linear-gradient(90deg,var(--s),transparent 50%)}
+.np-x{transition:background .2s,color .2s,transform .3s}
+.np-x:hover{transform:rotate(90deg)}
+.np-all{transition:background .2s,letter-spacing .3s}
+.np-all:hover{letter-spacing:.02em}
+.np-empty svg{display:block;width:44px;height:44px;margin:0 auto 12px;padding:11px;border-radius:14px;background:#f3ecf8;color:#9b5fb0;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;animation:np-row .5s ease backwards}
+.np-skel{padding:6px 16px 12px}
+.np-skel p{display:flex;gap:12px;margin:0;padding:11px 0}
+.np-skel span{flex:1;display:grid;gap:8px;align-content:center}
+.np-skel i{width:38px;height:38px;border-radius:11px}
+.np-skel b{height:11px;width:55%;border-radius:6px}
+.np-skel em{height:9px;width:88%;border-radius:6px}
+.np-skel i,.np-skel b,.np-skel em{display:block;background:linear-gradient(90deg,#f1ecf5 25%,#faf8fc 50%,#f1ecf5 75%);background-size:200% 100%;animation:np-shimmer 1.2s linear infinite}
+@keyframes np-row{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes np-ring{0%,100%{transform:rotate(0)}20%{transform:rotate(15deg)}40%{transform:rotate(-12deg)}60%{transform:rotate(8deg)}80%{transform:rotate(-4deg)}}
+@keyframes np-ring-loop{0%,16%,100%{transform:rotate(0)}3%{transform:rotate(15deg)}6%{transform:rotate(-12deg)}9%{transform:rotate(8deg)}12%{transform:rotate(-4deg)}}
+@keyframes np-ping{0%{transform:scale(1);opacity:.7}70%,100%{transform:scale(2.6);opacity:0}}
+@keyframes np-shimmer{to{background-position:-200% 0}}
+@media(prefers-reduced-motion:reduce){.notif-pop,.notif-pop *,.bell-btn *,.bell-btn i::after{animation:none!important;transition:none!important}}
