@@ -18,7 +18,7 @@ export interface Invoice {
 /** Réservation enregistrée dans reservation-service. */
 export interface Reservation {
   id: number; roomId: number; guestId: string; guestName: string | null; ownerId: string | null; checkIn: string; checkOut: string;
-  status: 'PENDING' | 'CONFIRMED' | 'CANCELLED'; totalAmount: number | null; paymentId: string | null; expiresAt: string | null; cancelReason: string | null;
+  status: 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'CANCELLED'; totalAmount: number | null; paymentId: string | null; expiresAt: string | null; cancelReason: string | null;
 }
 export interface Page<T> { content: T[]; page: number; size: number; totalElements: number; totalPages: number; }
 export interface OnlinePayment { invoiceId: number; paymentId: string; checkoutUrl: string; currency: string; amount: number; }

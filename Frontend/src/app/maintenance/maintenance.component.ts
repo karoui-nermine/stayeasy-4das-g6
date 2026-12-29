@@ -228,7 +228,7 @@ export class MaintenanceComponent implements OnInit {
     this.submitting = true;
     try {
       const created = await this.api.create({ ...f, title: f.title.trim(), roomId: Number(f.roomId), reporterId: this.auth.userId });
-      this.toast('ok', `Demande #${created.id} enregistrée`, 'Elle attend dans « En attente ». Prochaine étape : affecter un technicien.');
+      this.toast('ok', `Demande #${created.id} enregistrée`, this.canAssign ? 'Elle attend dans « En attente ». Prochaine étape : affecter un technicien.' : 'Le propriétaire ou l’administrateur va choisir le technicien.');
       this.createOpen = false;
       this.form = this.emptyForm();
       await this.refresh();
@@ -245,6 +245,11 @@ export class MaintenanceComponent implements OnInit {
     if (!tech) { this.toast('err', 'Technicien manquant', 'Choisissez un technicien dans la liste.', false); return; }
     const updated = await this.run(m.id, () => this.api.assign(m.id, tech));
     if (updated) { this.toast('ok', 'Technicien affecté', `${this.techName(tech)} → demande #${m.id}`); await this.afterChange(updated); }
+  }
+
+  /** Seuls le propriétaire et l'administrateur choisissent le technicien (la Gateway refuse aussi les autres). */
+  get canAssign(): boolean {
+    return this.auth.hasRole('PROPRIETAIRE') || this.auth.hasRole('ADMIN');
   }
 
   /** Bouton « Affecter » d'une carte : ouvre / ferme la liste des techniciens dans la carte. */
@@ -265,7 +270,7 @@ export class MaintenanceComponent implements OnInit {
 
   async cancel(m: Maintenance): Promise<void> {
     const updated = await this.run(m.id, () => this.api.changeStatus(m.id, 'CANCELLED'));
-    if (updated) { this.toast('ok', 'Demande annulée', `#${m.id} → Annulée. La chambre est de nouveau libre.`); await this.afterChange(updated); }
+    if (updated) { await this.afterChange(updated); this.toast('ok', 'Demande annulée', this.roomResult(updated)); }
   }
 
   /** Glisser une carte vers « En attente » : refusé (on ne revient jamais en arrière). */
@@ -277,10 +282,29 @@ export class MaintenanceComponent implements OnInit {
   async complete(m: Maintenance): Promise<void> {
     const updated = await this.run(m.id, () => this.api.complete(m.id));
     if (!updated) return;
-    this.toast('ok', 'Intervention terminée', `#${m.id} → Terminée. Les personnes concernées sont prévenues.`);
     await this.afterChange(updated);
+    this.toast('ok', 'Intervention terminée', this.roomResult(updated));
     // la notification arrive quelques instants plus tard : on rafraîchit la fiche si elle est ouverte
     if (this.selected?.id === m.id) { await sleep(1500); void this.loadInbox(m); }
+  }
+
+  /** Autres demandes encore ouvertes sur la même chambre : tant qu'il y en a une, la chambre reste en maintenance. */
+  otherOpen(m: Maintenance): Maintenance[] {
+    return this.items.filter(x => x.id !== m.id && x.roomId === m.roomId && this.isOpen(x));
+  }
+
+  /** Ce que devient la chambre quand la demande est terminée ou annulée. */
+  private roomResult(m: Maintenance): string {
+    const room = this.roomLabel(m.roomId);
+    const others = this.otherOpen(m);
+    if (others.length) return `${room} reste en maintenance : ${this.openList(others)} encore ouverte${others.length > 1 ? 's' : ''}. Terminez aussi le reste pour la libérer.`;
+    return m.roomSyncPending
+      ? `${room} n’a pas pu être libérée : le service Hébergements ne répond pas. Changez son statut dans « Chambres ».`
+      : `${room} est de nouveau disponible.`;
+  }
+
+  openList(list: Maintenance[]): string {
+    return (list.length > 1 ? 'demandes ' : 'demande ') + list.map(x => '#' + x.id).join(', ');
   }
 
   async saveEdit(m: Maintenance): Promise<void> {
@@ -583,7 +607,7 @@ export class MaintenanceComponent implements OnInit {
   toast(kind: Toast['kind'], title: string, text: string, link = true): void {
     const t = { id: this.toastId++, kind, title, text, link };
     this.toasts = [...this.toasts, t].slice(-4);
-    setTimeout(() => this.toasts = this.toasts.filter(x => x.id !== t.id), kind === 'err' ? 7000 : 5000);
+    setTimeout(() => this.toasts = this.toasts.filter(x => x.id !== t.id), kind === 'err' ? 7000 : Math.max(5000, text.length * 80));
   }
 
   trackById(_: number, m: { id: number }): number { return m.id; }

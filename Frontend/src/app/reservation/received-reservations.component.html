@@ -1,0 +1,90 @@
+<ul class="requests">
+  @for (r of items; track r.id) {
+    <li class="request" [class.pending]="r.status === 'PENDING'" [class.closed]="r.status === 'REJECTED' || r.status === 'CANCELLED'"
+      [style.--i]="$index">
+      <div class="place">
+        <img [src]="photo(r)" alt="" loading="lazy" (error)="$any($event.target).hidden = true" />
+        <span class="status" [attr.data-status]="r.status">{{ labels[r.status] }}</span>
+      </div>
+
+      <div class="who">
+        <h3>{{ homeName(r) }}</h3>
+        <p class="room">{{ roomName(r) }}</p>
+        <p class="guest"><span class="avatar" aria-hidden="true">{{ (r.guestName || '?').charAt(0) }}</span>
+          <span><b>{{ r.guestName || 'Voyageur sans nom' }}</b><small>Demande #{{ r.id }}</small></span></p>
+      </div>
+
+      <div class="dates">
+        <time [attr.datetime]="r.checkIn"><small>Arrivée</small><b>{{ day(r.checkIn) | date:'dd' }}</b>{{ day(r.checkIn) | date:'MM/yyyy' }}</time>
+        <span class="trip" aria-hidden="true"><i></i></span>
+        <time [attr.datetime]="r.checkOut"><small>Départ</small><b>{{ day(r.checkOut) | date:'dd' }}</b>{{ day(r.checkOut) | date:'MM/yyyy' }}</time>
+        <span class="nights">{{ nights(r) }} {{ nights(r) > 1 ? 'nuits' : 'nuit' }}</span>
+      </div>
+
+      <div class="side">
+        <p class="amount">{{ r.totalAmount == null ? '—' : (r.totalAmount | number:'1.0-2') }} <small>DT</small></p>
+        @if (paymentLabel(r); as payment) { <p class="payment" [class.paid]="r.paymentId">{{ payment }}</p> }
+        @if (r.status === 'PENDING') {
+          <div class="decide">
+            <button type="button" class="yes" (click)="ask(r, 'confirm')" [attr.aria-label]="'Accepter la demande ' + r.id">Accepter</button>
+            <button type="button" class="no" (click)="ask(r, 'reject')" [attr.aria-label]="'Refuser la demande ' + r.id">Refuser</button>
+          </div>
+        }
+      </div>
+
+      @if (r.status === 'REJECTED' && r.rejectionReason) {
+        <p class="reason"><b>Votre raison :</b> {{ r.rejectionReason }}</p>
+      }
+    </li>
+  }
+</ul>
+
+<dialog #dialog aria-labelledby="decision-title" (cancel)="close($event)" (close)="closed()">
+  @if (selected; as r) {
+    <form (ngSubmit)="send()" [class.refusal]="decision === 'reject'">
+      <header>
+        <p>{{ homeName(r) }} · {{ roomName(r) }}</p>
+        <h2 id="decision-title">{{ decision === 'confirm' ? 'Accepter cette demande ?' : 'Refuser cette demande ?' }}</h2>
+      </header>
+      <div class="content">
+        <dl>
+          <div><dt>Voyageur</dt><dd>{{ r.guestName }}</dd></div>
+          <div><dt>Séjour</dt><dd>du {{ day(r.checkIn) | date:'dd/MM/yyyy' }} au {{ day(r.checkOut) | date:'dd/MM/yyyy' }}</dd></div>
+          <div><dt>Montant</dt><dd>{{ r.totalAmount == null ? '—' : (r.totalAmount | number:'1.0-2') }} DT</dd></div>
+        </dl>
+        <section class="checks" aria-live="polite">
+          <h3>Vérification des dates et de la chambre</h3>
+          @if (checking) { <p class="wait"><i aria-hidden="true"></i>Vérification en cours…</p> }
+          @for (c of checks; track $index) {
+            <p class="check" [class.bad]="!c.ok" [style.--i]="$index"><span aria-hidden="true">{{ c.ok ? '✓' : '✕' }}</span>{{ c.label }}</p>
+          }
+          @if (!checking && !availability) { <button type="button" (click)="verify()">Vérifier à nouveau</button> }
+        </section>
+        @if (decision === 'confirm' && availability?.problem) {
+          <p>Vous ne pouvez pas accepter cette demande. Vous pouvez la refuser avec cette raison.</p>
+        } @else if (decision === 'confirm') {
+          <p>Les dates seront bloquées et le voyageur sera prévenu. Il doit toujours payer sa facture avant l’échéance, sinon la réservation est annulée.</p>
+        } @else {
+          <p>Le refus est définitif : les dates redeviennent libres et la facture est annulée.</p>
+          <div class="quick" role="group" aria-label="Raisons proposées">
+            @for (text of suggestions; track text) {
+              <button type="button" [class.on]="reason === text" [attr.aria-pressed]="reason === text" (click)="reason = text">{{ text }}</button>
+            }
+          </div>
+          <label for="reject-reason">Raison envoyée au voyageur</label>
+          <textarea id="reject-reason" name="reason" rows="3" maxlength="250" required [(ngModel)]="reason"
+            [attr.aria-invalid]="!!error && !reason.trim()"></textarea>
+          <small class="count">{{ reason.length }} / 250</small>
+        }
+        @if (error) { <p class="error" role="alert">{{ error }}</p> }
+      </div>
+      <footer>
+        <button type="button" class="back" (click)="close()" [disabled]="busy">Retour</button>
+        @if (decision === 'confirm' && availability?.problem) {
+          <button type="button" class="refuse" (click)="refuseInstead()">Refuser la demande</button>
+        } @else if (!stale) { <button type="submit" [class]="decision === 'confirm' ? 'yes' : 'refuse'" [disabled]="busy || (decision === 'confirm' && !availability)">
+          {{ busy ? 'Envoi…' : decision === 'confirm' ? 'Accepter la demande' : 'Refuser la demande' }}</button> }
+      </footer>
+    </form>
+  }
+</dialog>

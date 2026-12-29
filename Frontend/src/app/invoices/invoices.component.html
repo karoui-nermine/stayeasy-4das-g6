@@ -254,9 +254,9 @@
           <tbody>
             @for (r of reservations; track r.id) {
               <tr><td><b>{{r.id}}</b></td><td>{{r.guestName || r.guestId}}</td><td>{{r.roomId}}</td><td>{{date(r.checkIn)}} au {{date(r.checkOut)}}</td><td>{{money(r.totalAmount)}}</td>
-                <td><span [class]="'tag ' + (r.status==='CONFIRMED' ? 'PAID' : r.status)">{{reservationStatus(r.status)}}</span></td>
+                <td><span [class]="'tag ' + (r.status==='CONFIRMED' ? 'PAID' : r.status==='REJECTED' ? 'CANCELLED' : r.status)">{{reservationStatus(r.status)}}</span></td>
                 <td class="row">@if (invoiceOf(r); as i) { <button class="btn" [disabled]="busy" (click)="open(i.id)">Voir {{i.invoiceNumber}}</button> }
-                  @else if (r.status==='CANCELLED') { <small>Réservation annulée</small> }
+                  @else if (r.status==='CANCELLED' || r.status==='REJECTED') { <small>Réservation {{r.status==='REJECTED' ? 'refusée' : 'annulée'}}</small> }
                   @else { <button class="primary" [disabled]="busy" (click)="invoiceReservation(r.id)">Facturer</button> }</td></tr>
             }
           </tbody></table></div>

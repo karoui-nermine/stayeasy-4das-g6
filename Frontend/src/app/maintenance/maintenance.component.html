@@ -44,7 +44,7 @@
       <h2>Bonjour, {{ auth.username | titlecase }}</h2>
       <p>
         Voici l’état des pannes signalées dans les chambres. <b>Signalez un problème</b>,
-        <b>affectez un technicien</b> et suivez chaque réparation jusqu’à ce que la chambre soit de nouveau prête.
+        <b>{{ canAssign ? 'affectez un technicien' : 'réparez celles qui vous sont confiées' }}</b> et suivez chaque réparation jusqu’à ce que la chambre soit de nouveau prête.
       </p>
       <div class="hero-actions">
         <button type="button" class="btn white" (click)="openCreate()"><mt-icon name="plus" [size]="16" /> Signaler un problème</button>
@@ -260,7 +260,7 @@
         <div class="card-actions" (click)="$event.stopPropagation()">
           <ng-container [ngSwitch]="m.status">
             <ng-container *ngSwitchCase="'PENDING'">
-              <button type="button" class="btn small primary" *ngIf="!m.assignedTechnicianId" (click)="toggleAssign(m)"
+              <button type="button" class="btn small primary" *ngIf="!m.assignedTechnicianId && canAssign" (click)="toggleAssign(m)"
                       [class.open]="assigning === m.id" [attr.aria-expanded]="assigning === m.id" title="Choisir le technicien qui va réparer">
                 <mt-icon name="user" [size]="14" /> Affecter</button>
               <button type="button" class="btn small primary" *ngIf="m.assignedTechnicianId" (click)="start(m)" [disabled]="busy.has(m.id)">
@@ -276,7 +276,7 @@
         </div>
 
         <!-- « Affecter » : choix du technicien directement dans la carte (un clic = affecté) -->
-        <div class="assign-pop" *ngIf="assigning === m.id" (click)="$event.stopPropagation()">
+        <div class="assign-pop" *ngIf="canAssign && assigning === m.id" (click)="$event.stopPropagation()">
           <small>{{ techniciansError || (technicians.length ? 'Qui va réparer ?' : 'Aucun compte « Équipe technique » actif.') }}</small>
           <button type="button" class="tech-mini" *ngFor="let t of technicians" (click)="$event.stopPropagation(); quickAssign(m, t.id)" [disabled]="busy.has(m.id)">
             <span class="avatar">{{ t.name.charAt(0) }}</span>
@@ -425,6 +425,11 @@
           <div><small>État</small><b class="room-status" [class.busy]="room.status === 'EN_MAINTENANCE'">{{ roomStatus(room.status) }}</b></div>
           <div><small>Hébergement</small><b>{{ accommodationName(room.accommodationId) }}</b></div>
         </div>
+        <div class="warn-box" *ngIf="otherOpen(m).length">
+          <mt-icon name="alert" [size]="15" />
+          <span>Cette chambre reste en maintenance tant que {{ otherOpen(m).length > 1 ? "ces demandes sont ouvertes" : "cette demande est ouverte" }} :
+            <button type="button" class="link-btn" *ngFor="let o of otherOpen(m)" (click)="openDetails(o)">#{{ o.id }} · {{ o.title }}</button></span>
+        </div>
         <ng-template #roomState>
           <p class="muted-line" *ngIf="!detailsError">Chargement de la chambre…</p>
           <p class="warn-box" *ngIf="detailsError"><mt-icon name="alert" [size]="15" /> Informations de la chambre indisponibles. {{ detailsError.message }}</p>
@@ -451,6 +456,8 @@
       <!-- Technicien -->
       <div class="panel-card" *ngIf="isOpen(m)">
         <div class="panel-title"><span class="sq small tone-amber"><mt-icon name="user" [size]="15" /></span> Technicien</div>
+        <!-- L'équipe technique voit seulement le nom : le choix revient au propriétaire ou à l'administrateur -->
+        <ng-container *ngIf="canAssign; else techReadOnly">
         <div class="tech-chips">
           <button type="button" *ngFor="let t of technicians" class="tech-chip" [class.selected]="technicianId === t.id" (click)="technicianId = t.id">
             <span class="avatar">{{ t.name.charAt(0) }}</span><span><b>{{ t.name }}</b><small>Équipe technique</small></span>
@@ -462,6 +469,13 @@
             {{ m.assignedTechnicianId ? 'Changer' : 'Affecter' }}</button>
         </div>
         <p class="field-hint" *ngIf="m.assignedTechnicianId">Actuellement : <b>{{ techName(m.assignedTechnicianId) }}</b></p>
+        </ng-container>
+        <ng-template #techReadOnly>
+          <div class="tech-chip readonly" *ngIf="m.assignedTechnicianId as id; else waitingTech">
+            <span class="avatar">{{ techName(id).charAt(0) }}</span><span><b>{{ techName(id) }}</b><small>Équipe technique</small></span>
+          </div>
+          <ng-template #waitingTech><p class="field-hint">Pas encore de technicien : le propriétaire ou l’administrateur va le choisir.</p></ng-template>
+        </ng-template>
       </div>
 
       <!-- Actions -->
@@ -473,13 +487,13 @@
             <span><b>Démarrer l’intervention</b><small>La demande passe « En cours » (un technicien doit être affecté)</small></span></button>
           <button type="button" class="action" *ngIf="m.status === 'IN_PROGRESS'" (click)="complete(m)" [disabled]="busy.has(m.id)">
             <span class="a-ic turq"><mt-icon name="check" [size]="16" /></span>
-            <span><b>Terminer l’intervention</b><small>La chambre redevient disponible et les personnes concernées sont prévenues</small></span></button>
+            <span><b>Terminer l’intervention</b><small>{{ otherOpen(m).length ? 'La chambre restera en maintenance : une autre demande est ouverte' : 'La chambre redevient disponible et les personnes concernées sont prévenues' }}</small></span></button>
           <button type="button" class="action" *ngIf="isOpen(m) && !editing" (click)="startEdit(m)">
             <span class="a-ic"><mt-icon name="edit" [size]="16" /></span>
             <span><b>Modifier</b><small>Titre, description, type, priorité</small></span></button>
           <button type="button" class="action" *ngIf="isOpen(m)" (click)="cancel(m)" [disabled]="busy.has(m.id)">
             <span class="a-ic grey"><mt-icon name="stop" [size]="15" /></span>
-            <span><b>Annuler la demande</b><small>La chambre redevient disponible</small></span></button>
+            <span><b>Annuler la demande</b><small>{{ otherOpen(m).length ? 'La chambre restera en maintenance : une autre demande est ouverte' : 'La chambre redevient disponible' }}</small></span></button>
           <button type="button" class="action danger" (click)="deleteClick(m)" [disabled]="busy.has(m.id)">
             <span class="a-ic red"><mt-icon name="trash" [size]="16" /></span>
             <span><b>{{ confirmDelete ? 'Confirmer la suppression ?' : 'Supprimer' }}</b><small>Définitif</small></span></button>

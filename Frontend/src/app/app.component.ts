@@ -93,7 +93,7 @@ type Section = AppSection;
       <app-invoices *ngIf="section==='factures'"></app-invoices>
       <app-wheel-game *ngIf="section==='jeu'"></app-wheel-game>
       <app-maintenance *ngIf="section==='maintenance'"></app-maintenance>
-      <app-colocation *ngIf="section==='colocation'"></app-colocation>
+      <app-colocation *ngIf="section==='colocation'" (navigate)="open($event)"></app-colocation>
       <section class="panel" *ngIf="section!=='notifications' && section!=='dashboard' && section!=='reservations' && section!=='hebergements' && section!=='chambres' && section!=='factures' && section!=='jeu' && section!=='maintenance' && section!=='colocation'">
         <div class="panel-head"><div><h2>{{title}}</h2><p>Consultez les informations disponibles depuis les microservices StayEasy.</p></div>
           <button class="primary" (click)="load()">Actualiser</button></div>

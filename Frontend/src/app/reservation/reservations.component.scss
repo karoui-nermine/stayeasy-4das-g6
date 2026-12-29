@@ -188,6 +188,9 @@
   border-radius: 15px;
   font-size: 14px;
   font-weight: 650;
+  position: sticky;
+  z-index: 5;
+  top: 12px;
 }
 
 .notice-error { background: #fdecea; color: #a93226; }
@@ -417,6 +420,14 @@
 .filter-chip:hover { transform: translateY(-1px); }
 .filter-chip.active { border-color: var(--purple); background: var(--purple); color: #fff; }
 
+.filter-chip small { margin-left: 4px; font-size: 12px; opacity: .75; }
+
+
+.todo { display: flex; align-items: center; gap: 16px; margin: 0 0 20px; padding: 14px 18px; border-radius: 20px; background: radial-gradient(70% 160% at 100% 0, #1b6a76, transparent 62%), linear-gradient(120deg, #1d0d30, #2f1650 50%, #5d3380); color: #fff; animation: booking-rise .45s ease both; }
+.todo-number { color: #f2b84b; font-size: 34px; font-weight: 800; line-height: 1; }
+.todo p { flex: 1; margin: 0; }
+.todo small { display: block; color: #d9cde4; font-size: 13px; }
+
 .reservation-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; margin: -8px 0 22px; }
 .reservation-search,
 .reservation-sort { display: flex; min-height: 48px; align-items: center; gap: 10px; padding: 0 14px; border: 1px solid #e6d9ed; border-radius: 15px; background: #fff; }
@@ -474,6 +485,7 @@
 .status-badge.pending { background: var(--pending-bg); color: var(--pending-text); }
 .status-badge.confirmed { background: var(--confirmed-bg); color: var(--confirmed-text); }
 .status-badge.cancelled-badge { background: #fde8e6; color: #a93226; }
+.status-badge.rejected-badge { background: #efe3f5; color: var(--purple); }
 .room-pill { bottom: 14px; left: 15px; padding: 6px 13px; background: rgba(37, 32, 63, .92); color: #fff; }
 
 .reservation-body { padding: 19px 21px 20px; }
@@ -509,6 +521,9 @@
 .reservation-total strong { color: var(--purple-light); font-size: 26px; font-weight: 800; }
 .reservation-total span { color: var(--muted); font-size: 13px; }
 
+.rejection { margin: 0 0 16px; padding: 11px 14px; border-radius: 14px; background: #f6f0f8; color: #6d6279; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.rejection b { color: var(--purple); }
+
 .card-actions {
   display: flex;
   flex-wrap: wrap;
@@ -518,8 +533,6 @@
 }
 
 .btn-small { min-height: 42px; padding: 8px 13px; font-size: 12px; }
-.btn-confirm { border-color: var(--turquoise); color: #13796f; }
-.btn-confirm:hover:not(:disabled) { background: #e8f8f5; }
 .btn-delete { border-color: #f1c3be; color: #b42318; }
 .btn-delete:hover:not(:disabled) { background: #fff3f1; }
 .reservation-card.cancelled { opacity: .82; }
@@ -556,7 +569,7 @@
 @keyframes destination-kenburns { from { transform: scale(1.02); } to { transform: scale(1.13) translateX(-1%); } }
 .empty-icon { margin-bottom: 9px; font-size: 38px; }
 .empty-state h3 { margin: 0 0 6px; color: var(--purple); font-size: 23px; }
-.empty-state p { margin: 0 0 18px; }
+.empty-state p { max-width: 560px; margin: 0 0 18px; line-height: 1.5; }
 .empty-filter { min-height: 130px; }
 
 @media (max-width: 1100px) {

@@ -1,20 +1,23 @@
 import { CommonModule } from '@angular/common';
 import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
-import { forkJoin, Observable } from 'rxjs';
+import { forkJoin, Subscription } from 'rxjs';
 import { Accommodation, AccommodationService, Room } from '../accommodation.service';
 import { AuthService } from '../auth.service';
 import { destinationPhotoUrl } from '../destination-photo';
 import { StayStats, StayStatsComponent, average, byMonth, nightsBetween, rank } from '../stay-stats.component';
-import { Reservation, ReservationService, ReservationStatus } from './reservation.service';
+import { ReceivedReservationsComponent } from './received-reservations.component';
+import { RESERVATION_LABELS, Reservation, ReservationService, ReservationStatus } from './reservation.service';
 
-type ReservationFilter = 'ALL' | 'PENDING' | 'CONFIRMED' | 'CANCELLED';
+type ReservationFilter = 'ALL' | ReservationStatus;
+/** Date du jour au format AAAA-MM-JJ, à l'heure de l'utilisateur. */
+const today = () => new Date().toLocaleDateString('sv-SE');
 type ReservationSort = 'arrival-asc' | 'arrival-desc' | 'amount-desc' | 'amount-asc' | 'client-asc';
 
 @Component({
     selector: 'app-reservations',
     standalone: true,
-    imports: [CommonModule, FormsModule, ReactiveFormsModule, StayStatsComponent],
+    imports: [CommonModule, FormsModule, ReactiveFormsModule, StayStatsComponent, ReceivedReservationsComponent],
     templateUrl: './reservations.component.html',
     styleUrls: ['./reservations.component.scss']
 })
@@ -32,6 +35,12 @@ export class ReservationsComponent implements OnInit, OnChanges, OnDestroy {
     showForm = false;
     saving = false;
     loading = true;
+    loadFailed = false;
+    private loadRequest?: Subscription;
+    readonly filters: { value: ReservationFilter; label: string }[] = [
+        { value: 'ALL', label: 'Toutes' }, { value: 'PENDING', label: 'En attente' }, { value: 'CONFIRMED', label: 'Confirmées' },
+        { value: 'REJECTED', label: 'Refusées' }, { value: 'CANCELLED', label: 'Annulées' }
+    ];
     loadingRooms = true;
     error = '';
     roomError = '';
@@ -39,6 +48,7 @@ export class ReservationsComponent implements OnInit, OnChanges, OnDestroy {
     activeFilter: ReservationFilter = 'ALL';
     searchTerm = '';
     sortBy: ReservationSort = 'arrival-asc';
+    readonly today = today();
     readonly heroCities = ['Hammamet', 'Tozeur', 'Tabarka', 'Tunis', 'Aïn Draham'];
     heroSlide = 0;
     private heroTimer?: number;
@@ -51,6 +61,7 @@ export class ReservationsComponent implements OnInit, OnChanges, OnDestroy {
     }, {
         validators: g => {
             const a = g.get('checkIn')?.value, d = g.get('checkOut')?.value;
+            if (a && a < today()) return { past: true };
             return a && d && d <= a ? { dates: true } : null;
         }
     });
@@ -80,6 +91,7 @@ export class ReservationsComponent implements OnInit, OnChanges, OnDestroy {
     }
 
     ngOnDestroy(): void {
+        this.loadRequest?.unsubscribe();
         if (this.heroTimer !== undefined) window.clearInterval(this.heroTimer);
     }
 
@@ -87,20 +99,42 @@ export class ReservationsComponent implements OnInit, OnChanges, OnDestroy {
         return this.auth.hasRole('PROPRIETAIRE');
     }
 
+    /** Le propriétaire ne réserve pas : il répond aux demandes reçues pour ses logements. */
+    get received(): boolean {
+        return this.isOwner;
+    }
+
+    /** Demandes que le propriétaire doit encore confirmer ou refuser. */
+    pendingReceived = 0;
+
+    count(filter: ReservationFilter): number {
+        return filter === 'ALL' ? this.items.length : this.items.filter(r => r.status === filter).length;
+    }
+
+    /** Explique une liste vide : sans chambre disponible, aucun voyageur ne peut réserver. */
+    get noRequestHint(): string {
+        const homes = this.accommodations.filter(home => home.ownerId === this.auth.subject);
+        const rooms = this.allRooms.filter(room => homes.some(home => home.id === room.accommodationId));
+        if (this.roomError || rooms.some(room => room.status === 'DISPONIBLE')) return 'Les réservations faites pour vos chambres apparaîtront ici.';
+        if (!rooms.length) return 'Vous n’avez pas encore de chambre. Ajoutez-en une dans « Chambres » pour recevoir des demandes.';
+        const list = rooms.map(room => `chambre ${room.number} : ${this.roomStatusLabel(room).toLowerCase()}`).join(', ');
+        return `Les voyageurs ne peuvent pas réserver, car aucune de vos chambres n’est disponible (${list}). Changez le statut dans « Chambres ».`;
+    }
+
     private statsKey: unknown[] = [];
     private statsCache!: StayStats;
-    /** Recalculées seulement quand les réservations ou les hébergements changent ; les annulées ne comptent pas dans les séjours. */
+    /** Recalculées seulement quand les réservations ou les hébergements changent ; les refusées et annulées ne comptent pas dans les séjours. */
     get stats(): StayStats {
         const key = [this.items, this.allRooms];
         if (key.some((value, i) => value !== this.statsKey[i])) {
             this.statsKey = key;
-            const count = (status: ReservationStatus) => this.items.filter(r => r.status === status).length;
-            const kept = this.items.filter(r => r.status !== 'CANCELLED');
+            const count = (status: ReservationStatus) => this.count(status);
+            const kept = this.items.filter(r => r.status === 'PENDING' || r.status === 'CONFIRMED');
             const nights = kept.map(r => nightsBetween(r.checkIn, r.checkOut));
             const paid = this.items.filter(r => r.status === 'CONFIRMED').reduce((sum, r) => sum + Number(r.totalAmount ?? 0), 0);
             this.statsCache = {
                 figures: [
-                    { label: 'Réservations', value: this.items.length, hint: `${count('PENDING')} en attente de paiement` },
+                    { label: 'Réservations', value: this.items.length, hint: `${count('PENDING')} ${this.received ? 'à traiter' : 'en attente'}` },
                     { label: 'Nuits réservées', value: nights.reduce((a, b) => a + b, 0), hint: `${average(nights).toLocaleString('fr-FR')} nuits par séjour en moyenne` },
                     { label: 'Taux de confirmation', value: this.items.length ? Math.round(count('CONFIRMED') / this.items.length * 100) : 0, unit: '%', hint: `${count('CONFIRMED')} sur ${this.items.length}` },
                     { label: 'Montant confirmé', value: Math.round(paid), unit: 'DT', hint: 'Réservations confirmées uniquement' }
@@ -108,6 +142,7 @@ export class ReservationsComponent implements OnInit, OnChanges, OnDestroy {
                 parts: [
                     { label: 'Confirmées', value: count('CONFIRMED'), color: '#0a9c9e' },
                     { label: 'En attente', value: count('PENDING'), color: '#d9851a' },
+                    { label: 'Refusées', value: count('REJECTED'), color: '#7a4bb0' },
                     { label: 'Annulées', value: count('CANCELLED'), color: '#d64f6f' }
                 ],
                 months: byMonth(kept.map(r => r.checkIn)),
@@ -229,27 +264,29 @@ export class ReservationsComponent implements OnInit, OnChanges, OnDestroy {
     }
 
     load() {
+        this.loadRequest?.unsubscribe();
         this.loading = true;
+        this.loadFailed = false;
         const userId = this.auth.subject;
-        let request: Observable<Reservation[]>;
-        if (this.isOwner) {
-            request = this.api.getAll();
-        } else if (userId) {
-            request = this.api.getByUser(userId);
-        } else {
+        if (!userId) {
             this.loading = false;
+            this.loadFailed = true;
             this.error = 'Connectez-vous pour charger vos réservations.';
             this.loginRequested.emit();
             return;
         }
-        request.subscribe({
+        const received = this.received;
+        this.loadRequest = (received ? this.api.getAll() : this.api.getByUser(userId)).subscribe({
             next: r => {
                 this.items = Array.isArray(r) ? r : [];
+                if (received) this.pendingReceived = this.count('PENDING');
                 this.error = '';
                 this.loading = false;
             },
             error: e => {
                 this.loading = false;
+                this.loadFailed = true;
+                this.items = [];
                 if (e?.status === 401) this.loginRequested.emit();
                 this.fail(e, 'Impossible de charger les réservations. Vérifiez la Gateway et les microservices.');
             }
@@ -304,7 +341,7 @@ export class ReservationsComponent implements OnInit, OnChanges, OnDestroy {
     }
 
     label(s: ReservationStatus) {
-        return { PENDING: 'En attente', CONFIRMED: 'Confirmée', CANCELLED: 'Annulée' }[s] ?? s;
+        return RESERVATION_LABELS[s] ?? s;
     }
 
     openNew() {
@@ -364,11 +401,9 @@ export class ReservationsComponent implements OnInit, OnChanges, OnDestroy {
         });
     }
 
-    confirm(r: Reservation) {
-        this.api.confirm(r.id).subscribe({
-            next: () => { this.load(); this.notify('Réservation confirmée.'); },
-            error: e => this.fail(e, 'La confirmation a échoué.')
-        });
+    onDecided(message: string): void {
+        this.load();
+        this.notify(message);
     }
 
     cancel(r: Reservation) {

@@ -4,10 +4,12 @@
       <p class="eyebrow">PLATEFORME DE SÉJOURS &amp; BIEN-ÊTRE</p>
       <h1>Réservations</h1>
     </div>
-    <button type="button" class="btn btn-teal new-booking" (click)="openNew()">
-      <span aria-hidden="true">＋</span>
-      Nouvelle réservation
-    </button>
+    @if (!isOwner) {
+      <button type="button" class="btn btn-teal new-booking" (click)="openNew()">
+        <span aria-hidden="true">＋</span>
+        Nouvelle réservation
+      </button>
+    }
   </header>
 
   <section class="hero-banner" aria-label="Présentation des réservations">
@@ -18,8 +20,8 @@
     <div class="hero-content">
       <div>
         <span class="hero-kicker">Séjours en Tunisie · {{ heroCities[heroSlide] }}</span>
-        <h2>Gérez vos séjours en toute simplicité</h2>
-        <p>Consultez, confirmez et suivez chaque réservation.</p>
+        <h2>{{ isOwner ? 'Répondez à vos voyageurs' : 'Gérez vos séjours en toute simplicité' }}</h2>
+        <p>{{ isOwner ? 'Acceptez ou refusez les demandes faites pour vos chambres.' : 'Consultez et suivez chaque réservation.' }}</p>
       </div>
       <div class="hero-dots" role="group" aria-label="Choisir la destination affichée">
         <button *ngFor="let city of heroCities; let i = index" type="button"
@@ -29,16 +31,16 @@
     </div>
   </section>
 
-  @if (error) {
+  @if (error && !loadFailed) {
     <div class="notice notice-error" role="alert">{{ error }}</div>
   }
   @if (success) {
     <div class="notice notice-ok" role="status">{{ success }}</div>
   }
 
-  @if (!showForm && !loading) {
+  @if (!showForm && !loading && !loadFailed) {
     <app-stay-stats [data]="stats" heading="Statistiques des réservations"
-      [caption]="isOwner ? 'Toutes les réservations enregistrées.' : 'Calculées sur vos réservations.'"
+      [caption]="received ? 'Calculées sur les réservations de vos logements.' : 'Calculées sur vos réservations.'"
       monthsTitle="Arrivées par mois" partsTitle="Répartition par statut" rankTitle="Nuits par hébergement"
       emptyText="Les graphiques apparaîtront avec la première réservation."></app-stay-stats>
   }
@@ -115,7 +117,7 @@
               <label for="checkIn">Arrivée</label>
               <div class="input-wrap">
                 <span aria-hidden="true">🗓️</span>
-                <input id="checkIn" type="date" formControlName="checkIn"
+                <input id="checkIn" type="date" [min]="today" formControlName="checkIn"
                   [class.invalid]="invalid('checkIn')" [attr.aria-invalid]="invalid('checkIn')" />
               </div>
               @if (invalid('checkIn')) {
@@ -127,7 +129,7 @@
               <label for="checkOut">Départ</label>
               <div class="input-wrap">
                 <span aria-hidden="true">🗓️</span>
-                <input id="checkOut" type="date" formControlName="checkOut"
+                <input id="checkOut" type="date" [min]="form.controls.checkIn.value || today" formControlName="checkOut"
                   [class.invalid]="invalid('checkOut')" [attr.aria-invalid]="invalid('checkOut')" />
               </div>
               @if (invalid('checkOut')) {
@@ -136,6 +138,9 @@
             </div>
           </div>
 
+          @if (form.hasError('past') && form.controls.checkIn.touched) {
+            <p class="err date-error" role="alert">La date d’arrivée est déjà passée.</p>
+          }
           @if (form.hasError('dates') && (form.controls.checkIn.touched || form.controls.checkOut.touched)) {
             <p class="err date-error" role="alert">Le départ doit être après la date d’arrivée.</p>
           }
@@ -169,8 +174,8 @@
   <section class="reservations-panel" aria-labelledby="reservations-title">
     <div class="list-heading">
       <div>
-        <h2 id="reservations-title">Réservations</h2>
-        <p>Consultez et gérez les séjours enregistrés.</p>
+        <h2 id="reservations-title">{{ received ? 'Réservations de mes logements' : 'Réservations' }}</h2>
+        <p>{{ received ? 'Acceptez ou refusez les demandes des voyageurs.' : 'Consultez et gérez les séjours enregistrés.' }}</p>
       </div>
       <button type="button" class="btn btn-primary refresh-button" (click)="load()" [disabled]="loading">
         <span aria-hidden="true">↻</span>
@@ -178,15 +183,20 @@
       </button>
     </div>
 
+    @if (received && pendingReceived && !loading && activeFilter !== 'PENDING') {
+      <div class="todo" role="status">
+        <span class="todo-number">{{ pendingReceived }}</span>
+        <p><b>{{ pendingReceived > 1 ? 'Demandes en attente' : 'Demande en attente' }}</b>
+          <small>Le voyageur attend votre réponse.</small></p>
+        <button type="button" class="btn btn-small" (click)="setFilter('PENDING')">Traiter</button>
+      </div>
+    }
+
     <div class="filter-row" role="group" aria-label="Filtrer les réservations par statut">
-      <button type="button" class="filter-chip" [class.active]="activeFilter === 'ALL'"
-        [attr.aria-pressed]="activeFilter === 'ALL'" (click)="setFilter('ALL')">Toutes</button>
-      <button type="button" class="filter-chip" [class.active]="activeFilter === 'PENDING'"
-        [attr.aria-pressed]="activeFilter === 'PENDING'" (click)="setFilter('PENDING')">En attente</button>
-      <button type="button" class="filter-chip" [class.active]="activeFilter === 'CONFIRMED'"
-        [attr.aria-pressed]="activeFilter === 'CONFIRMED'" (click)="setFilter('CONFIRMED')">Confirmées</button>
-      <button type="button" class="filter-chip" [class.active]="activeFilter === 'CANCELLED'"
-        [attr.aria-pressed]="activeFilter === 'CANCELLED'" (click)="setFilter('CANCELLED')">Annulées</button>
+      @for (f of filters; track f.value) {
+        <button type="button" class="filter-chip" [class.active]="activeFilter === f.value"
+          [attr.aria-pressed]="activeFilter === f.value" (click)="setFilter(f.value)">{{ f.label }} <small>{{ count(f.value) }}</small></button>
+      }
     </div>
 
     <div class="reservation-tools">
@@ -207,10 +217,23 @@
       </label>
     </div>
 
-    @if (loading) {
+    @if (loading || (received && loadingRooms)) {
       <div class="loading-state" role="status" aria-live="polite">
         <span class="spinner" aria-hidden="true"></span>
         Chargement des réservations...
+      </div>
+    } @else if (loadFailed) {
+      <div class="empty-state" role="alert">
+        <span class="empty-icon" aria-hidden="true">⚠️</span>
+        <h3>Réservations non chargées</h3>
+        <p>{{ error || 'Le service ne répond pas pour le moment.' }}</p>
+        <button type="button" class="btn btn-primary" (click)="load()">Réessayer</button>
+      </div>
+    } @else if (items.length === 0 && received) {
+      <div class="empty-state">
+        <span class="empty-icon" aria-hidden="true">🛎️</span>
+        <h3>Aucune demande reçue</h3>
+        <p>{{ noRequestHint }}</p>
       </div>
     } @else if (items.length === 0) {
       <div class="empty-state">
@@ -221,15 +244,19 @@
       </div>
     } @else if (filteredItems.length === 0) {
       <div class="empty-filter">Aucune réservation dans cette catégorie.</div>
+    } @else if (received) {
+      <app-received-reservations [items]="filteredItems" [rooms]="allRooms" [accommodations]="accommodations"
+        (decided)="onDecided($event)" (outdated)="load()"></app-received-reservations>
     } @else {
       <div class="booking-grid">
         @for (r of filteredItems; track r.id) {
-          <article class="reservation-card" [class.cancelled]="r.status === 'CANCELLED'">
+          <article class="reservation-card" [class.cancelled]="r.status === 'CANCELLED' || r.status === 'REJECTED'">
             <div class="reservation-photo">
               <img [src]="roomImage(r.roomId)" [alt]="'Hébergement à ' + reservationCity(r.roomId)"
                 (error)="onRoomImageError($event)" />
               <span class="status-badge" [class.pending]="r.status === 'PENDING'"
-                [class.confirmed]="r.status === 'CONFIRMED'" [class.cancelled-badge]="r.status === 'CANCELLED'">
+                [class.confirmed]="r.status === 'CONFIRMED'" [class.cancelled-badge]="r.status === 'CANCELLED'"
+                [class.rejected-badge]="r.status === 'REJECTED'">
                 {{ label(r.status) }}
               </span>
               <span class="room-pill">{{ roomDescription(r.roomId) }}</span>
@@ -255,10 +282,13 @@
                 <span>total</span>
               </div>
 
+              @if (r.status === 'REJECTED') {
+                <p class="rejection"><b>Refusée par le propriétaire.</b> {{ r.rejectionReason }}</p>
+              }
+
               <div class="card-actions">
                 @if (r.status === 'PENDING') {
                   <button type="button" class="btn btn-small" (click)="edit(r)">Modifier</button>
-                  <button *ngIf="isOwner" type="button" class="btn btn-small btn-confirm" (click)="confirm(r)">Confirmer</button>
                 }
                 @if (r.status === 'PENDING' || r.status === 'CONFIRMED') {
                   <button type="button" class="btn btn-small" (click)="cancel(r)">Annuler</button>

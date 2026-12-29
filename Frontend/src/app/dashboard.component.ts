@@ -612,6 +612,10 @@ export class DashboardComponent implements OnChanges, OnInit {
     return this.reservationData.filter(reservation => reservation.status === 'CANCELLED').length;
   }
 
+  get rejectedReservationCount(): number {
+    return this.reservationData.filter(reservation => reservation.status === 'REJECTED').length;
+  }
+
   get confirmedRevenue(): number {
     return this.reservationData
       .filter(reservation => reservation.status === 'CONFIRMED')
@@ -635,6 +639,7 @@ export class DashboardComponent implements OnChanges, OnInit {
     return [
       { label: 'En attente', count: this.pendingReservationCount, percent: this.metricPercent(this.pendingReservationCount, total), color: '#d9851a' },
       { label: 'Confirmées', count: this.confirmedReservationCount, percent: this.metricPercent(this.confirmedReservationCount, total), color: '#2a9d9f' },
+      { label: 'Refusées', count: this.rejectedReservationCount, percent: this.metricPercent(this.rejectedReservationCount, total), color: '#7a4bb0' },
       { label: 'Annulées', count: this.cancelledReservationCount, percent: this.metricPercent(this.cancelledReservationCount, total), color: '#d64f6f' },
     ];
   }

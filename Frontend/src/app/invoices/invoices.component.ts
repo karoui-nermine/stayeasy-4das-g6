@@ -335,7 +335,7 @@ export class InvoicesComponent implements OnInit {
     });
   }
   invoiceOf(reservation: Reservation): Invoice | undefined { return this.invoiceByReservation.get(reservation.id); }
-  reservationStatus(status: string): string { return ({ PENDING: 'En attente', CONFIRMED: 'Confirmée', CANCELLED: 'Annulée' } as Record<string, string>)[status] ?? status; }
+  reservationStatus(status: string): string { return ({ PENDING: 'En attente', CONFIRMED: 'Confirmée', REJECTED: 'Refusée', CANCELLED: 'Annulée' } as Record<string, string>)[status] ?? status; }
   invoiceReservation(id: number): Promise<void> {
     return this.run(async () => { const i = await this.api.fromReservation(id); this.show(i); return `Facture ${i.invoiceNumber} créée depuis la réservation ${i.reservationId}.`; });
   }

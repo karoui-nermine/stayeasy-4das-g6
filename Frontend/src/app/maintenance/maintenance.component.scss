@@ -1303,6 +1303,7 @@ input, textarea, select { font: 500 14px 'DM Sans', sans-serif; color: var(--ink
   transition: border-color .15s;
 
   &:hover { border-color: var(--orchid); }
+  &.readonly { cursor: default; border-color: var(--line); }
   &.selected { border-color: var(--violet-2); box-shadow: 0 0 0 4px rgba(106, 61, 154, .14); }
   span:last-child { display: flex; flex-direction: column; }
   b { font-size: 13px; }

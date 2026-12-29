@@ -650,7 +650,8 @@ export class NotificationsComponent implements OnInit, AfterViewInit, OnDestroy 
   }
 
   roleName(r?: string | null): string {
-    return r === 'PROPRIETAIRE' ? 'Propriétaire' : r === 'TECHNICIEN' ? 'Technicien' : r === 'CLIENT' ? 'Voyageur' : '—';
+    return r === 'PROPRIETAIRE' ? 'Propriétaire' : r === 'TECHNICIEN' ? 'Technicien' : r === 'CLIENT' ? 'Voyageur'
+      : r === 'ORGANISATEUR' ? 'Créateur du séjour' : r === 'PARTICIPANT' ? 'Participant' : '—';
   }
 
   ngOnInit(): void { void this.load(); }
