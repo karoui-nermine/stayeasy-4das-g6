@@ -20,4 +20,5 @@ public class ReservationResponse {
     private String paymentId;
     private LocalDateTime expiresAt;
     private String cancelReason;
+    private String rejectionReason;
 }

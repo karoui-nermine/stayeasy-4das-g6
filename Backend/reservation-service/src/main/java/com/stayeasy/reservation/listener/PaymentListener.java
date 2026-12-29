@@ -19,11 +19,12 @@ public class PaymentListener {
 
     @RabbitListener(queues = "reservation.payment")
     public void on(Map<String, Object> message, @Header(AmqpHeaders.RECEIVED_ROUTING_KEY) String key) {
-        Long reservationId = ((Number) message.get("reservationId")).longValue();
+        if (!(message.get("reservationId") instanceof Number id)) return; // facture sans réservation
+        Long reservationId = id.longValue();
         if ("invoice.paid".equals(key)) {
             service.onPaymentSucceeded(reservationId, String.valueOf(message.get("invoiceId")));
         } else {
-            service.onPaymentFailed(reservationId);
+            service.onPaymentFailed(reservationId, "invoice.cancelled".equals(key) ? "INVOICE_CANCELLED" : "PAYMENT_REFUSED");
         }
     }
 }

@@ -6,6 +6,8 @@ import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 
+import java.util.List;
+
 @FeignClient(name = "accommodation")
 public interface AccommodationClient {
 
@@ -16,4 +18,10 @@ public interface AccommodationClient {
 
     @GetMapping("/api/accommodations/{id}")
     AccommodationDto getAccommodation(@PathVariable("id") Long id);
+
+    @GetMapping("/api/rooms")
+    List<RoomDto> getRooms();
+
+    @GetMapping("/api/accommodations")
+    List<AccommodationDto> getAccommodations();
 }

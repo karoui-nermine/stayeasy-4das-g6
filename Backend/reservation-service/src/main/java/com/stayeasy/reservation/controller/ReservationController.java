@@ -1,5 +1,7 @@
 package com.stayeasy.reservation.controller;
 
+import com.stayeasy.reservation.dto.ReservationAvailability;
+import com.stayeasy.reservation.dto.ReservationRejectRequest;
 import com.stayeasy.reservation.dto.ReservationRequest;
 import com.stayeasy.reservation.dto.ReservationResponse;
 import com.stayeasy.reservation.dto.ReservationUpdateRequest;
@@ -65,6 +67,18 @@ public class ReservationController {
     @PatchMapping("/{id}/confirm")
     public ReservationResponse confirm(@PathVariable Long id) {
         return service.confirm(id);
+    }
+
+    /** Le propriétaire vérifie les dates et la chambre avant de répondre à la demande. */
+    @GetMapping("/{id}/availability")
+    public ReservationAvailability availability(@PathVariable Long id) {
+        return service.availability(id);
+    }
+
+    /** Refus du propriétaire, avec une raison ; différent de l'annulation faite par le voyageur. */
+    @PatchMapping("/{id}/reject")
+    public ReservationResponse reject(@PathVariable Long id, @Valid @RequestBody ReservationRejectRequest request) {
+        return service.reject(id, request.getReason());
     }
 
     @PatchMapping("/{id}/cancel")

@@ -35,4 +35,10 @@ public class RabbitConfig {
     public Binding binding1() {
         return BindingBuilder.bind(queue()).to(exchange()).with("invoice.failed");
     }
+
+    /** Facture annulée à la main par le propriétaire : la réservation ne garde pas les dates bloquées. */
+    @Bean
+    public Binding bindingInvoiceCancelled() {
+        return BindingBuilder.bind(queue()).to(exchange()).with("invoice.cancelled");
+    }
 }

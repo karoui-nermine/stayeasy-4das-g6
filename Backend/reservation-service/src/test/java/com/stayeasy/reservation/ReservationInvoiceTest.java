@@ -41,6 +41,7 @@ class ReservationInvoiceTest {
 
     @Autowired MockMvc mvc;
     @Autowired ReservationRepository repository;
+    @Autowired com.stayeasy.reservation.listener.PaymentListener listener;
     @MockBean AccommodationClient accommodations;
     @MockBean InvoiceClient invoices;
     @MockBean RabbitTemplate rabbit;
@@ -66,6 +67,18 @@ class ReservationInvoiceTest {
         verify(rabbit).convertAndSend(eq("stayeasy.events"), eq("reservation.updated"), (Object) argThat(m ->
                 new BigDecimal("400").compareTo((BigDecimal) ((Map<?, ?>) m).get("totalAmount")) == 0
                         && Long.valueOf(4).equals(((Map<?, ?>) m).get("nights"))));
+    }
+
+    /** Facture annulée à la main : la réservation est annulée aussi et ses dates sont libérées. */
+    @Test
+    void aCancelledInvoiceCancelsItsReservation() {
+        listener.on(Map.of("invoiceId", 3), "invoice.cancelled"); // facture sans réservation : ignorée
+        listener.on(Map.of("reservationId", id, "invoiceId", 3), "invoice.cancelled");
+        Reservation r = repository.findById(id).orElseThrow();
+        assertEquals("CANCELLED", r.getStatus());
+        assertEquals("INVOICE_CANCELLED", r.getCancelReason());
+        verify(rabbit).convertAndSend(eq("stayeasy.events"), eq("reservation.cancelled"),
+                (Object) argThat(m -> "INVOICE_CANCELLED".equals(((Map<?, ?>) m).get("cancelReason"))));
     }
 
     @Test

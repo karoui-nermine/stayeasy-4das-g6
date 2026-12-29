@@ -82,6 +82,9 @@ class ReservationAccessTest {
         call(HttpMethod.GET, "", OWNER).andExpect(jsonPath("$.length()").value(1));
         call(HttpMethod.GET, "", ADMIN).andExpect(jsonPath("$.length()").value(1));
         call(HttpMethod.GET, "/" + id, ADMIN).andExpect(status().isOk());
+        RoomDto room = new RoomDto();
+        room.setStatus("DISPONIBLE"); // une demande n'est acceptée que si la chambre est disponible
+        when(accommodations.getRoom(1L)).thenReturn(room);
         call(HttpMethod.PATCH, "/" + id + "/confirm", OWNER).andExpect(status().isOk());
         call(HttpMethod.PATCH, "/" + id + "/cancel", ANA).andExpect(status().isOk());
     }

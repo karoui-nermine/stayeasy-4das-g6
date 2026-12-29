@@ -37,14 +37,27 @@ public class ReservationMapper {
         r.setPaymentId(e.getPaymentId());
         r.setExpiresAt(e.getExpiresAt());
         r.setCancelReason(e.getCancelReason());
+        r.setRejectionReason(e.getRejectionReason());
         return r;
     }
 
+    /** Changement de dates : un identifiant par changement, car une réservation peut être modifiée plusieurs fois. */
+    public Map<String, Object> toUpdatedEvent(Reservation r) {
+        Map<String, Object> m = toEvent(r);
+        m.put("eventId", "reservation-" + r.getId() + "-updated-" + java.util.UUID.randomUUID());
+        m.put("checkIn", r.getCheckIn().toString());
+        m.put("checkOut", r.getCheckOut().toString());
+        return m;
+    }
     /** Charge utile des evenements RabbitMQ (reservation.requested / confirmed / cancelled). */
     public Map<String, Object> toEvent(Reservation r) {
         Map<String, Object> m = new HashMap<>();
         m.put("eventId", "reservation-" + r.getId() + "-" + r.getStatus().toLowerCase());
         m.put("reservationId", r.getId());
+        m.put("status", r.getStatus());
+        m.put("paymentId", r.getPaymentId());
+        if (r.getRejectionReason() != null) m.put("rejectionReason", r.getRejectionReason());
+        if (r.getCancelReason() != null) m.put("cancelReason", r.getCancelReason());
         m.put("userId", r.getGuestId());
         m.put("ownerId", r.getOwnerId());
         m.put("roomId", r.getRoomId());

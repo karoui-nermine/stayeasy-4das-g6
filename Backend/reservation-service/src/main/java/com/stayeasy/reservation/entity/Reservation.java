@@ -28,4 +28,6 @@ public class Reservation {
     private String paymentId;
     private LocalDateTime expiresAt;
     private String cancelReason;
+    /** Raison donnée par le propriétaire quand il refuse la demande (statut REJECTED). */
+    private String rejectionReason;
 }
