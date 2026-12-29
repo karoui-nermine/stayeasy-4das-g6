@@ -70,7 +70,7 @@ interface RoomForm {
           <label>Hébergement
             <select [(ngModel)]="roomForm.accommodationId" name="accommodationId" required>
               <option [ngValue]="null">Sélectionner un hébergement</option>
-              <option *ngFor="let accommodation of accommodations" [ngValue]="accommodation.id">
+              <option *ngFor="let accommodation of myAccommodations" [ngValue]="accommodation.id">
                 {{ accommodation.name }} — {{ accommodation.city }}
               </option>
             </select>
@@ -120,7 +120,7 @@ interface RoomForm {
               <td>{{ accommodationName(room.accommodationId) }}</td>
               <td><span class="status">{{ statusLabel(room.status) }}</span></td>
               <td *ngIf="canManage">
-                <div class="row-actions">
+                <div class="row-actions" *ngIf="isMine(room)">
                   <button class="edit" type="button" (click)="startEdit(room)">Modifier</button>
                   <button class="delete" type="button" (click)="deleteRoom(room)"
                     [disabled]="deletingId === room.id">
@@ -177,6 +177,15 @@ export class RoomsComponent implements OnInit, OnChanges {
 
   get canManage(): boolean {
     return this.auth.hasRole('PROPRIETAIRE');
+  }
+
+  get myAccommodations(): Accommodation[] {
+    return this.accommodations.filter(accommodation => accommodation.ownerId === this.auth.subject);
+  }
+
+  /** Seul le propriétaire du logement voit Modifier et Supprimer ; le service refuse aussi les autres. */
+  isMine(room: Room): boolean {
+    return this.myAccommodations.some(accommodation => accommodation.id === room.accommodationId);
   }
 
   get isTechnician(): boolean {
@@ -326,7 +335,7 @@ export class RoomsComponent implements OnInit, OnChanges {
     this.error = this.requiresLogin
       ? 'Connectez-vous pour charger ou modifier les chambres.'
       : error.status === 403
-        ? 'Cette action est réservée au rôle Propriétaire.'
+        ? error.error?.message ?? 'Cette action est réservée au rôle Propriétaire.'
         : error.error?.message ?? fallback;
     if (this.requiresLogin) this.loginRequested.emit();
   }

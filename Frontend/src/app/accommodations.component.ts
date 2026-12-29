@@ -139,7 +139,7 @@ import { destinationPhotoUrl } from './destination-photo';
               </td>
               <td><span class="status">{{ accommodation.status || 'ACTIVE' }}</span></td>
               <td *ngIf="canManage">
-                <div class="row-actions">
+                <div class="row-actions" *ngIf="isMine(accommodation)">
                   <button class="edit" type="button" (click)="startEdit(accommodation)">Modifier</button>
                   <button class="delete" type="button" (click)="deleteAccommodation(accommodation)">Supprimer</button>
                 </div>
@@ -202,6 +202,11 @@ export class AccommodationsComponent implements OnInit, OnChanges {
 
   get canManage(): boolean {
     return this.auth.hasRole('PROPRIETAIRE');
+  }
+
+  /** Seul le propriétaire du logement voit Modifier et Supprimer ; le service refuse aussi les autres. */
+  isMine(accommodation: Accommodation): boolean {
+    return accommodation.ownerId === this.auth.subject;
   }
 
   get localPreviewMode(): boolean {
@@ -340,7 +345,7 @@ export class AccommodationsComponent implements OnInit, OnChanges {
     this.error = this.requiresLogin
       ? 'Connectez-vous pour charger ou modifier les hébergements.'
       : error.status === 403
-        ? 'Cette action est réservée au rôle Propriétaire.'
+        ? error.error?.message ?? 'Cette action est réservée au rôle Propriétaire.'
         : error.error?.message ?? fallback;
     if (this.requiresLogin) this.loginRequested.emit();
   }

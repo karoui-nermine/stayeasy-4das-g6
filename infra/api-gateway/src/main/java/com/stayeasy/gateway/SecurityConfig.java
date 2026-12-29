@@ -80,11 +80,11 @@ public class SecurityConfig {
                         .pathMatchers(HttpMethod.POST, "/api/accommodations/**", "/api/hebergements/**",
                                 "/api/rooms/**", "/api/chambres/**").hasRole("PROPRIETAIRE")
                         .pathMatchers(HttpMethod.PUT, "/api/accommodations/**", "/api/hebergements/**",
-                                "/api/rooms/**", "/api/chambres/**").hasRole("PROPRIETAIRE")
+                                "/api/rooms/**", "/api/chambres/**").hasAnyRole("ADMIN", "PROPRIETAIRE")
                         .pathMatchers(HttpMethod.PATCH, "/api/accommodations/**", "/api/hebergements/**",
-                                "/api/rooms/**", "/api/chambres/**").hasRole("PROPRIETAIRE")
+                                "/api/rooms/**", "/api/chambres/**").hasAnyRole("ADMIN", "PROPRIETAIRE")
                         .pathMatchers(HttpMethod.DELETE, "/api/accommodations/**", "/api/hebergements/**",
-                                "/api/rooms/**", "/api/chambres/**").hasRole("PROPRIETAIRE")
+                                "/api/rooms/**", "/api/chambres/**").hasAnyRole("ADMIN", "PROPRIETAIRE")
                         .pathMatchers(HttpMethod.PUT, "/api/users/*/statut", "/api/users/*")
                         .hasRole("ADMIN")
                         .pathMatchers(HttpMethod.PUT, "/api/users/*/profil-voyageur",

@@ -51,7 +51,16 @@ services:
   accommodation-service:
     build: ./Backend/accommodation-service
     ports: ["8088:8088"]
-    environment: { <<: *java, DB_URL: "jdbc:postgresql://postgres:5432/accommodation_db", DB_USER: stayeasy, DB_PASSWORD: stayeasy, EUREKA_URL: "http://eureka:8761/eureka", RABBIT_HOST: rabbitmq }
+    environment:
+      <<: *java
+      DB_URL: "jdbc:postgresql://postgres:5432/accommodation_db"
+      DB_USER: stayeasy
+      DB_PASSWORD: stayeasy
+      EUREKA_URL: "http://eureka:8761/eureka"
+      RABBIT_HOST: rabbitmq
+      KEYCLOAK_ISSUER: "http://localhost:8180/realms/stayeasy"
+      KEYCLOAK_JWK: "http://keycloak:8080/realms/stayeasy/protocol/openid-connect/certs"
+      INTERNAL_API_TOKEN: "${INTERNAL_API_TOKEN:-stayeasy-internal-development-token-change-me}"
     depends_on:
       postgres: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
@@ -59,7 +68,15 @@ services:
   reservation-service:
     build: ./Backend/reservation-service
     ports: ["8082:8082"]
-    environment: { <<: *java, DB_URL: "jdbc:postgresql://postgres:5432/reservation_db", DB_USER: stayeasy, DB_PASSWORD: stayeasy, EUREKA_URL: "http://eureka:8761/eureka", RABBIT_HOST: rabbitmq }
+    environment:
+      <<: *java
+      DB_URL: "jdbc:postgresql://postgres:5432/reservation_db"
+      DB_USER: stayeasy
+      DB_PASSWORD: stayeasy
+      EUREKA_URL: "http://eureka:8761/eureka"
+      RABBIT_HOST: rabbitmq
+      KEYCLOAK_ISSUER: "http://localhost:8180/realms/stayeasy"
+      KEYCLOAK_JWK: "http://keycloak:8080/realms/stayeasy/protocol/openid-connect/certs"
     depends_on:
       postgres: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
@@ -67,7 +84,7 @@ services:
   maintenance-service:
     build: ./Backend/maintenance-service
     ports: ["8083:8083"]
-    environment: { <<: *java, DB_URL: "jdbc:mysql://mysql:3306/maintenance_db?allowPublicKeyRetrieval=true&useSSL=false", DB_PASSWORD: root, EUREKA_URL: "http://eureka:8761/eureka", RABBIT_HOST: rabbitmq }
+    environment: { <<: *java, DB_URL: "jdbc:mysql://mysql:3306/maintenance_db?allowPublicKeyRetrieval=true&useSSL=false", DB_PASSWORD: root, EUREKA_URL: "http://eureka:8761/eureka", RABBIT_HOST: rabbitmq, INTERNAL_API_TOKEN: "${INTERNAL_API_TOKEN:-stayeasy-internal-development-token-change-me}" }
     depends_on:
       mysql: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }

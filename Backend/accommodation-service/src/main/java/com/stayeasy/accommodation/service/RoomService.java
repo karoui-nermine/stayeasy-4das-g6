@@ -16,6 +16,7 @@ import com.stayeasy.accommodation.producer.RoomProducer;
 import feign.FeignException;
 import java.util.Set;
 import org.springframework.stereotype.Service;
+import com.stayeasy.accommodation.security.CurrentUser;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashMap;
@@ -32,16 +33,18 @@ public class RoomService {
     private final RoomProducer roomProducer;
     private final ReservationClient reservationClient;
     private final EventPublisher eventPublisher;
+    private final CurrentUser currentUser;
 
     public RoomService(RoomRepository repository, RoomMapper mapper, AccommodationRepository accommodationRepository,
                        RoomProducer roomProducer, ReservationClient reservationClient,
-                       EventPublisher eventPublisher) {
+                       EventPublisher eventPublisher, CurrentUser currentUser) {
         this.repository = repository;
         this.mapper = mapper;
         this.accommodationRepository = accommodationRepository;
         this.roomProducer = roomProducer;
         this.reservationClient = reservationClient;
         this.eventPublisher = eventPublisher;
+        this.currentUser = currentUser;
     }
 
     public List<RoomResponse> findAll(Long accommodationId) {
@@ -65,7 +68,7 @@ public class RoomService {
         Room entity = mapper.toEntity(request);
         entity.setId(null);
         if (request.getAccommodationId() != null) {
-            entity.setAccommodation(getAccommodation(request.getAccommodationId()));
+            entity.setAccommodation(getManagedAccommodation(request.getAccommodationId()));
         }
         Room savedRoom = repository.save(entity);
         sendRoomAddedNotification(savedRoom);
@@ -73,17 +76,17 @@ public class RoomService {
     }
 
     public RoomResponse update(Long id, RoomRequest request) {
-        Room entity = getEntity(id);
+        Room entity = getManagedRoom(id);
         mapper.updateEntity(entity, request);
         if (request.getAccommodationId() != null) {
-            entity.setAccommodation(getAccommodation(request.getAccommodationId()));
+            entity.setAccommodation(getManagedAccommodation(request.getAccommodationId()));
         }
         return mapper.toResponse(repository.save(entity));
     }
 
     @Transactional
     public void delete(Long id) {
-        getEntity(id);
+        getManagedRoom(id);
         boolean hasUpcomingReservations;
         try {
             hasUpcomingReservations = reservationClient.hasUpcomingReservations(List.of(id));
@@ -105,7 +108,7 @@ public class RoomService {
     }
 
     public RoomResponse addToAccommodation(Long accommodationId, RoomRequest request) {
-        Accommodation accommodation = getAccommodation(accommodationId);
+        Accommodation accommodation = getManagedAccommodation(accommodationId);
         Room room = mapper.toEntity(request);
         room.setId(null);
         room.setAccommodation(accommodation);
@@ -115,7 +118,7 @@ public class RoomService {
     }
 
     public RoomResponse updateStatus(Long id, String status) {
-        Room room = getEntity(id);
+        Room room = currentUser.isInternalService() ? getEntity(id) : getManagedRoom(id);
         if (status == null || !STATUSES.contains(status)) {
             throw new BadRequestException("Statut invalide");
         }
@@ -132,6 +135,18 @@ public class RoomService {
     private Accommodation getAccommodation(Long id) {
         return accommodationRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Hébergement introuvable : " + id));
+    }
+
+    private Accommodation getManagedAccommodation(Long id) {
+        Accommodation accommodation = getAccommodation(id);
+        currentUser.checkCanManage(accommodation);
+        return accommodation;
+    }
+
+    private Room getManagedRoom(Long id) {
+        Room room = getEntity(id);
+        getManagedAccommodation(room.getAccommodationId());
+        return room;
     }
 
     private void sendRoomAddedNotification(Room room) {

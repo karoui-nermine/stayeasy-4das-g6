@@ -19,7 +19,7 @@ import java.util.List;
  * Feign demande à Eureka l'adresse réelle (IP + port) : aucune URL n'est écrite en dur.
  * On écrit seulement une interface : Spring génère le code qui fait l'appel HTTP.
  */
-@FeignClient(name = "accommodation")
+@FeignClient(name = "accommodation", configuration = AccommodationClientConfiguration.class)
 public interface AccommodationClient {
 
     /** Tous les hébergements, pour choisir où se trouve le problème. */
