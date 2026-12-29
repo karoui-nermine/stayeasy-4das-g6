@@ -1,0 +1,205 @@
+{
+  "realm": "stayeasy",
+  "displayName": "StayEasy",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "accessTokenLifespan": 3600,
+  "loginTheme": "stayeasy",
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "fr",
+    "en"
+  ],
+  "defaultLocale": "fr",
+  "roles": {
+    "client": {
+      "apiGateway": [
+        {
+          "name": "VOYAGEUR_ETUDIANT",
+          "description": "Voyageur : r\u00e9serve, paie, participe aux colocations"
+        },
+        {
+          "name": "PROPRIETAIRE",
+          "description": "Propri\u00e9taire : g\u00e8re ses h\u00e9bergements et ses chambres"
+        },
+        {
+          "name": "EQUIPE_TECHNIQUE",
+          "description": "Technicien : traite les interventions de maintenance"
+        },
+        {
+          "name": "ADMIN",
+          "description": "Administrateur"
+        }
+      ]
+    }
+  },
+  "clients": [
+    {
+      "clientId": "apiGateway",
+      "name": "API Gateway StayEasy",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "stayeasy-gateway-local-secret-change-me",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": [
+        "http://localhost:9000/*",
+        "http://localhost:3000/*"
+      ],
+      "webOrigins": [
+        "http://localhost:3000"
+      ],
+      "protocolMappers": [
+        {
+          "name": "sub = identifiant StayEasy",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "stayeasy_id",
+            "claim.name": "sub",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        },
+        {
+          "name": "audience stayeasy-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "stayeasy-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "user-service",
+      "name": "user-service (cr\u00e9ation des comptes)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "stayeasy-user-service-local-secret-change-me",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": [
+        "basic",
+        "roles",
+        "kc-admin-api"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "voyageur",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "voyageur@stayeasy.tn",
+      "firstName": "Lina",
+      "lastName": "Kazdaghli",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "voyageur",
+          "temporary": false
+        }
+      ],
+      "clientRoles": {
+        "apiGateway": [
+          "VOYAGEUR_ETUDIANT"
+        ]
+      }
+    },
+    {
+      "username": "proprio",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "proprio@stayeasy.tn",
+      "firstName": "Karim",
+      "lastName": "Ben Ali",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "proprio",
+          "temporary": false
+        }
+      ],
+      "clientRoles": {
+        "apiGateway": [
+          "PROPRIETAIRE"
+        ]
+      }
+    },
+    {
+      "username": "tech",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "tech@stayeasy.tn",
+      "firstName": "Hatem",
+      "lastName": "Bouzid",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "tech",
+          "temporary": false
+        }
+      ],
+      "clientRoles": {
+        "apiGateway": [
+          "EQUIPE_TECHNIQUE"
+        ]
+      }
+    },
+    {
+      "username": "administrateur",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "admin@stayeasy.tn",
+      "firstName": "Amine",
+      "lastName": "Trabelsi",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "administrateur",
+          "temporary": false
+        }
+      ],
+      "clientRoles": {
+        "apiGateway": [
+          "ADMIN"
+        ]
+      }
+    },
+    {
+      "username": "service-account-user-service",
+      "enabled": true,
+      "serviceAccountClientId": "user-service",
+      "clientRoles": {
+        "realm-management": [
+          "manage-users",
+          "view-users",
+          "view-clients"
+        ]
+      }
+    }
+  ],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\": [{\"name\": \"username\", \"displayName\": \"${username}\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"email\", \"displayName\": \"${email}\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false, \"validations\": {\"email\": {}}}, {\"name\": \"firstName\", \"displayName\": \"${firstName}\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"lastName\", \"displayName\": \"${lastName}\", \"permissions\": {\"view\": [\"admin\", \"user\"], \"edit\": [\"admin\", \"user\"]}, \"multivalued\": false}, {\"name\": \"stayeasy_id\", \"displayName\": \"Identifiant StayEasy\", \"permissions\": {\"view\": [\"admin\"], \"edit\": [\"admin\"]}, \"multivalued\": false}], \"groups\": []}"
+          ]
+        }
+      }
+    ]
+  }
+}
