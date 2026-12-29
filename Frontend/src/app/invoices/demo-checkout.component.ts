@@ -17,7 +17,7 @@ import { Invoice, InvoicesService } from './invoices.service';
           <button class="pay" type="button" [disabled]="busy" (click)="finish('paid')">{{busy ? 'Traitement…' : 'Payer ' + amount}}</button>
           <button type="button" [disabled]="busy" (click)="finish('canceled')">Annuler et revenir au site</button>
         } @else { <p>Cette facture n'est plus à payer.</p><a href="/payment-return">Retour aux factures</a> }
-        <small>Aucune carte n'est demandée et aucun argent n'est débité.</small>
+        <small>Page de démonstration : aucune carte n'est demandée et aucun argent n'est débité. Avec une clé de test dans .env, la page de Mollie s'ouvre à la place.</small>
       } @else { <p>Chargement du paiement…</p> } }
     </section>
   </main>`,

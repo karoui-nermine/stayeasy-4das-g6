@@ -55,6 +55,7 @@ docker compose up -d facturation-service
 | Erreur SQL au démarrage de facturation | tables d'une ancienne version | recréer la base (étape 4) |
 | `503` par la Gateway juste après un démarrage | le service n'est pas encore connu d'Eureka | attendre une minute |
 | `401` | jeton absent ou expiré, ou Keycloak arrêté | vérifier `docker compose ps -a keycloak`, puis se reconnecter |
+| `Paiement en ligne non configuré` | `PAYMENT_MOCK=false` sans clé Mollie | mettre une clé `test_`, ou vider `PAYMENT_MOCK` dans `.env` |
 | Facture annulée toute seule | `PAYMENT_DELAY` dépassé (15 minutes par défaut) | augmenter `PAYMENT_DELAY` dans `.env` |
 | `mvn test` se connecte à RabbitMQ | `InvoiceIntegrationTest` utilise `localhost:5672` | `mvn test "-Dtest=!InvoiceIntegrationTest"` |
 
@@ -392,7 +393,7 @@ curl http://localhost:9000/api/invoices/reservation/200
 
 ## 8. Limites
 
-- **Paiement en ligne** : simulé avec `PAYMENT_MOCK=true` ; avec `PAYMENT_MOCK=false` et une clé `test_`, `POST /api/invoices/{id}/pay-online` ouvre la page de test de Mollie.
+- **Paiement en ligne** : simulé sans clé Mollie ; avec une clé `test_` dans `MOLLIE_API_KEY`, `POST /api/invoices/{id}/pay-online` ouvre la page de test de Mollie.
 - **Paiement simulé** : les endpoints `/pay` et `/verify` simulent la confirmation de paiement sans appel réel à un prestataire externe (Flouci / Stripe).
 - **Sécurité Gateway sur `/api/invoices/**`** : un jeton Keycloak est obligatoire (rôles `VOYAGEUR_ETUDIANT`, `PROPRIETAIRE`, `ADMIN`). Le webhook Mollie ne passe donc pas par la Gateway : le paiement est confirmé au retour sur le site ou par le contrôle des échéances.
 

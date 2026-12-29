@@ -47,10 +47,10 @@
       <span><button class="danger" (click)="confirm()">Confirmer</button> <button class="btn" (click)="confirmation=null">Retour</button></span></div>
   }
   @if (returnPaymentId) {
-    <div class="confirm msg"><b>Retour de Mollie : vérifie si le paiement est confirmé.</b>
+    <div class="confirm msg"><b>Retour du paiement : vérifie si le paiement est confirmé.</b>
       <span><button class="primary" [disabled]="busy" (click)="verify(returnPaymentId)">Vérifier le paiement</button></span></div>
   } @else if (paymentReturn && !invoice) {
-    <p class="msg wait">Retour de Mollie : ouvre la facture concernée pour voir son statut.</p>
+    <p class="msg wait">Retour du paiement : ouvre la facture concernée pour voir son statut.</p>
   }
 
   @switch (view) {
@@ -199,10 +199,10 @@
         <form class="grid card" (ngSubmit)="pay()"><h4>Payer</h4>
           <label>Référence (facultatif)<input name="r" [(ngModel)]="paymentRef"></label>
           <div class="row end"><button class="primary" [disabled]="busy">Payer</button>
-            <button type="button" class="btn" [disabled]="busy" (click)="payOnline()">Payer en ligne (Mollie)</button></div>
+            <button type="button" class="btn" [disabled]="busy" (click)="payOnline()">Payer en ligne</button></div>
           @if (payment || i.gatewayPaymentRef) {
             <div class="row wide">
-              @if (payment?.checkoutUrl || i.paymentLink; as url) { <a class="btn" [href]="url" target="_blank" rel="noopener">Ouvrir la page de paiement Mollie</a> }
+              @if (payment?.checkoutUrl || i.paymentLink; as url) { <a class="btn" [href]="url" target="_blank" rel="noopener">Ouvrir la page de paiement</a> }
               @if (payment) { <span>{{money(payment.amount, payment.currency)}}</span> }
               <button type="button" class="btn" [disabled]="busy" (click)="verify(payment?.paymentId || i.gatewayPaymentRef!)">Vérifier le paiement</button></div>
           }</form>
