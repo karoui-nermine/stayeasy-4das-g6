@@ -1,6 +1,7 @@
 package com.stayeasy.facturation.client;
 
 import com.stayeasy.facturation.dto.ReservationDto;
+import com.stayeasy.facturation.exception.ForbiddenException;
 import com.stayeasy.facturation.exception.ResourceNotFoundException;
 import com.stayeasy.facturation.exception.ServiceUnavailableException;
 import feign.FeignException;
@@ -29,6 +30,8 @@ public class ReservationGateway {
             return dto;
         } catch (FeignException.NotFound e) {
             throw new ResourceNotFoundException("Réservation introuvable : " + reservationId);
+        } catch (FeignException.Forbidden e) {
+            throw new ForbiddenException("Accès refusé : cette réservation concerne le logement d'un autre propriétaire");
         }
     }
 
@@ -36,6 +39,9 @@ public class ReservationGateway {
     private ReservationDto fallbackReservation(Long reservationId, Throwable cause) {
         if (cause instanceof ResourceNotFoundException rnf) {
             throw rnf;
+        }
+        if (cause instanceof ForbiddenException forbidden) {
+            throw forbidden;
         }
         throw new ServiceUnavailableException(
                 "Service reservation-service indisponible (circuit breaker ou erreur réseau) : "

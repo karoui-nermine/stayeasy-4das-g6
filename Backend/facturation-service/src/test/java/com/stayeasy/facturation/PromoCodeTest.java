@@ -182,6 +182,59 @@ class PromoCodeTest {
     }
 
     @Test
+    void aPercentDiscountFollowsTheLinesUntilAFixedAmountReplacesIt() {
+        Long id = invoice(uuid(1), null, 100);
+        InvoiceUpdateRequest tenPercent = new InvoiceUpdateRequest();
+        tenPercent.setDiscountPercent(BigDecimal.TEN);
+        assertAmounts("10.00", "17.10", "107.10", service.update(id, tenPercent));
+        service.addLine(id, line("Extra", 50));
+        assertAmounts("15.00", "25.65", "160.65", service.findById(id));
+        InvoiceUpdateRequest fixed = new InvoiceUpdateRequest();
+        fixed.setDiscountAmount(new BigDecimal("20"));
+        service.update(id, fixed);
+        service.addLine(id, line("Autre", 50));
+        assertAmounts("20.00", "34.20", "214.20", service.findById(id));
+    }
+
+    @Test
+    void newReservationDatesChangeTheUnpaidInvoiceWithItsPromoCodeAndManualLines() {
+        percent("NOEL10", null);
+        service.onReservationRequested(7L, stay(2, "200"));
+        Long id = invoices.findByReservationId(7L).orElseThrow().getId();
+        service.addLine(id, line("Petit déjeuner", 50));
+        service.applyPromoCode(id, "NOEL10");
+        assertAmounts("25.00", "42.75", "267.75", service.findById(id));
+        service.onReservationUpdated(7L, stay(5, "500"));
+        assertAmounts("55.00", "94.05", "589.05", service.findById(id));
+        InvoiceLineResponse night = service.getLines(id).get(0);
+        assertEquals(5, night.getQuantity());
+        assertEquals(new BigDecimal("100.00"), night.getUnitPrice());
+        service.onReservationUpdated(7L, stay(3, "100")); // montant non divisible : 3 x 33,33 + 0,01
+        assertAmounts("15.00", "25.65", "160.65", service.findById(id));
+        service.onReservationUpdated(7L, stay(2, "200"));
+        assertAmounts("25.00", "42.75", "267.75", service.findById(id));
+    }
+
+    @Test
+    void newReservationDatesNeverChangeAPaidInvoiceNorAnOpenPayment() {
+        service.onReservationUpdated(99L, stay(1, "100")); // aucune facture : sans effet
+        service.onReservationRequested(8L, stay(2, "200"));
+        Invoice i = invoices.findByReservationId(8L).orElseThrow();
+        i.setGatewayPaymentRef("tr_1");
+        invoices.save(i);
+        when(gateway.getPayment("tr_1")).thenReturn(payment("open"));
+        assertRefused("déjà ouvert", () -> service.onReservationUpdated(8L, stay(5, "500")));
+        service.pay(i.getId(), null);
+        service.onReservationUpdated(8L, stay(5, "500"));
+        assertAmounts("0.00", "38.00", "238.00", service.findById(i.getId()));
+    }
+
+    private static Map<String, Object> stay(int nights, String total) {
+        return Map.of("userId", uuid(1), "ownerId", "o", "roomLabel", "Chambre 7", "nights", nights,
+                "totalAmount", new BigDecimal(total), "currency", "TND");
+    }
+
+    @Test
     void anOpenPaymentAtTheOldPriceIsClosedOrBlocksTheCode() {
         percent("NOEL10", null);
         Long id = invoice(uuid(1), null, 100);

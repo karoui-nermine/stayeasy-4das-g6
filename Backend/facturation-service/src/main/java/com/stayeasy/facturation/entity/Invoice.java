@@ -52,6 +52,10 @@ public class Invoice {
     @Column(name = "discount_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal discountAmount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
 
+    /** Pourcentage saisi pour la remise, sinon null (montant fixe ou code promo) : la remise suit alors le sous-total. */
+    @Column(name = "discount_percent", precision = 5, scale = 2)
+    private BigDecimal discountPercent;
+
     /** Code promo à l'origine de la remise, sinon null. */
     @Column(name = "promo_code", length = 20)
     private String promoCode;

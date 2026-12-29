@@ -38,6 +38,11 @@ public class ReservationListener {
             service.onReservationConfirmed(reservationId, message);
         } else if ("reservation.requested".equals(key)) {
             service.onReservationRequested(reservationId, message);
+        } else if ("reservation.updated".equals(key)) {
+            if (!(message.get("totalAmount") instanceof Number)) {
+                throw new AmqpRejectAndDontRequeueException("Message reservation.updated invalide : totalAmount manquant");
+            }
+            service.onReservationUpdated(reservationId, message);
         } else if ("reservation.cancelled".equals(key)) {
             String reason = message.get("reason") != null ? String.valueOf(message.get("reason")) : null;
             service.onReservationCancelled(reservationId, reason);

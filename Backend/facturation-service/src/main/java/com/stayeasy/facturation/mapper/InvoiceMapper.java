@@ -7,6 +7,7 @@ import com.stayeasy.facturation.dto.ReservationDto;
 import com.stayeasy.facturation.entity.Invoice;
 import com.stayeasy.facturation.entity.InvoiceLine;
 import com.stayeasy.facturation.entity.InvoiceStatus;
+import com.stayeasy.facturation.entity.LineType;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -14,10 +15,14 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 
 @Component
 public class InvoiceMapper {
+
+    private static final String STAY_PREFIX = "Séjour ";
+    private static final String EXTRA_LABEL = "Frais de service et taxes de séjour";
 
     public InvoiceResponse toResponse(Invoice e) {
         InvoiceResponse r = new InvoiceResponse();
@@ -149,6 +154,40 @@ public class InvoiceMapper {
         return invoice;
     }
 
+    /**
+     * Remplace le séjour facturé (nombre de nuits et prix) par celui d'un événement reservation.updated.
+     * Les lignes ajoutées à la main restent. Retourne false si la facture n'a plus de ligne de séjour.
+     */
+    public boolean updateStay(Invoice invoice, Map<String, Object> m, BigDecimal taxRate) {
+        InvoiceLine current = invoice.getLines().stream()
+                .filter(l -> l.getLineType() == LineType.ITEM && l.getDescription() != null
+                        && l.getDescription().startsWith(STAY_PREFIX))
+                .findFirst().orElse(null);
+        Invoice fresh = fromReservationEvent(invoice.getReservationId(), m, invoice.getInvoiceNumber(), taxRate, 1);
+        List<InvoiceLine> items = fresh.getLines().stream().filter(l -> l.getLineType() == LineType.ITEM).toList();
+        if (current == null || items.isEmpty()) return false;
+
+        InvoiceLine stay = items.get(0);
+        current.setDescription(stay.getDescription());
+        current.setQuantity(stay.getQuantity());
+        current.setUnitPrice(stay.getUnitPrice());
+        current.computeLineTotal();
+
+        InvoiceLine extra = invoice.getLines().stream()
+                .filter(l -> l.getLineType() == LineType.ITEM && EXTRA_LABEL.equals(l.getDescription()))
+                .findFirst().orElse(null);
+        if (items.size() == 1) {
+            if (extra != null) invoice.getLines().remove(extra);
+        } else if (extra != null) {
+            extra.setUnitPrice(items.get(1).getUnitPrice());
+            extra.computeLineTotal();
+        } else {
+            items.get(1).setInvoice(invoice); // le service recalcule ensuite les montants
+            invoice.getLines().add(items.get(1));
+        }
+        return true;
+    }
+
     private void addStayLines(Invoice invoice, String stayLabel, long nights,
                               BigDecimal explicitNightlyPrice, BigDecimal total, BigDecimal taxRate) {
         if (total.compareTo(BigDecimal.ZERO) <= 0) {
@@ -169,7 +208,7 @@ public class InvoiceMapper {
         }
 
         InvoiceLine stayLine = new InvoiceLine();
-        stayLine.setDescription("Séjour " + stayLabel);
+        stayLine.setDescription(STAY_PREFIX + stayLabel);
         stayLine.setQuantity(qty);
         stayLine.setUnitPrice(unitPrice);
         invoice.addLine(stayLine, taxRate);
@@ -178,7 +217,7 @@ public class InvoiceMapper {
         BigDecimal remainder = total.subtract(covered);
         if (remainder.compareTo(BigDecimal.ZERO) > 0) {
             InvoiceLine extraLine = new InvoiceLine();
-            extraLine.setDescription("Frais de service et taxes de séjour");
+            extraLine.setDescription(EXTRA_LABEL);
             extraLine.setQuantity(1);
             extraLine.setUnitPrice(remainder);
             invoice.addLine(extraLine, taxRate);

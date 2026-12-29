@@ -63,6 +63,11 @@ public class RabbitConfig {
     }
 
     @Bean
+    public Binding bindingReservationUpdated() {
+        return BindingBuilder.bind(queue()).to(exchange()).with("reservation.updated");
+    }
+
+    @Bean
     public Binding bindingReservationCancelled() {
         return BindingBuilder.bind(queue()).to(exchange()).with("reservation.cancelled");
     }

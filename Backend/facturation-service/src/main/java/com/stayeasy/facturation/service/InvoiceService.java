@@ -562,7 +562,8 @@ public class InvoiceService {
         if (invoice.getPromoCode() != null) {
             throw new ConflictException("Cette facture a déjà le code promo " + invoice.getPromoCode());
         }
-        if (invoice.getDiscountAmount() != null && invoice.getDiscountAmount().signum() > 0) {
+        if (invoice.getDiscountPercent() != null
+                || (invoice.getDiscountAmount() != null && invoice.getDiscountAmount().signum() > 0)) {
             throw new ConflictException("Cette facture a déjà une remise : elle ne peut pas recevoir de code promo");
         }
         PromoCode promo = promoCodes.reserve(code, invoice);
@@ -595,12 +596,22 @@ public class InvoiceService {
         }
     }
 
-    /** Recalcule les montants. La remise d'un code promo suit toujours le sous-total. */
+    private static BigDecimal percentOf(BigDecimal amount, BigDecimal percent) {
+        return amount.multiply(percent).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+    }
+
+    /** Recalcule les montants. La remise d'un code promo ou d'un pourcentage suit toujours le sous-total. */
     private void recalculate(Invoice invoice) {
         // Lu avant le calcul : une requête au milieu enregistrerait une ligne de taxe provisoire.
         PromoCode promo = invoice.getPromoCode() == null ? null : promoCodes.get(invoice.getPromoCode());
         invoice.recalculateAmounts(taxRate, serviceFeeRate, serviceFeeFixed);
-        if (promo == null) return;
+        if (promo == null) {
+            if (invoice.getDiscountPercent() != null) {
+                invoice.setDiscountAmount(percentOf(invoice.getSubtotal(), invoice.getDiscountPercent()));
+                invoice.recalculateAmounts(taxRate, serviceFeeRate, serviceFeeFixed);
+            }
+            return;
+        }
         invoice.setDiscountAmount(promo.discountOn(invoice.getSubtotal()));
         invoice.recalculateAmounts(taxRate, serviceFeeRate, serviceFeeFixed);
         if (invoice.getTotalAmount().compareTo(MIN_PROMO_TOTAL) < 0) {
@@ -620,7 +631,7 @@ public class InvoiceService {
         boolean finished = Set.of("canceled", "expired", "failed").contains(String.valueOf(status).toLowerCase(Locale.ROOT));
         if (!finished && !paymentGateway.cancelPayment(paymentId)) {
             throw new ConflictException("Un paiement Mollie est déjà ouvert pour cette facture : termine-le, "
-                    + "ou attends son expiration avant de changer le code promo");
+                    + "ou attends son expiration avant de changer son montant");
         }
         invoice.setGatewayPaymentRef(null);
         invoice.setPaymentLink(null);
@@ -827,6 +838,29 @@ public class InvoiceService {
         }
     }
 
+    /**
+     * Les dates de la réservation ont changé : la facture à payer suit le nouveau prix, remise comprise.
+     * reservation-service refuse déjà le changement si la facture est payée ; si un paiement s'ouvre entre-temps,
+     * l'erreur envoie le message dans la file des messages en erreur, d'où il peut être rejoué.
+     */
+    @Transactional
+    public void onReservationUpdated(Long reservationId, Map<String, Object> message) {
+        Invoice invoice = repository.findByReservationId(reservationId).orElse(null);
+        if (invoice == null || invoice.getStatus() != InvoiceStatus.ISSUED) {
+            log.info("Réservation {} modifiée : aucune facture à payer à recalculer", reservationId);
+            return;
+        }
+        closeOpenPayment(invoice);
+        if (!mapper.updateStay(invoice, message, taxRate)) {
+            log.warn("Réservation {} modifiée : la facture {} n'a plus de ligne de séjour, montant inchangé",
+                    reservationId, invoice.getInvoiceNumber());
+            return;
+        }
+        recalculate(invoice);
+        repository.save(invoice);
+        log.info("Facture {} recalculée : {} {}", invoice.getInvoiceNumber(), invoice.getTotalAmount(), invoice.getCurrency());
+    }
+
     /** Réaction idempotente à reservation.cancelled, sans publier d'événement en retour. */
     @Transactional
     public void onReservationCancelled(Long reservationId, String reason) {
@@ -1023,9 +1057,8 @@ public class InvoiceService {
             if (discountPercent.compareTo(BigDecimal.ZERO) < 0 || discountPercent.compareTo(new BigDecimal("100")) > 0) {
                 throw new BadRequestException("Le pourcentage de remise doit être compris entre 0 et 100");
             }
-            BigDecimal computed = subtotal.multiply(discountPercent)
-                    .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-            invoice.setDiscountAmount(computed);
+            invoice.setDiscountPercent(discountPercent.signum() > 0 ? discountPercent : null);
+            invoice.setDiscountAmount(percentOf(subtotal, discountPercent));
         } else if (discountAmount != null) {
             if (discountAmount.compareTo(BigDecimal.ZERO) < 0) {
                 throw new BadRequestException("La remise ne peut pas être négative");
@@ -1033,6 +1066,7 @@ public class InvoiceService {
             if (discountAmount.compareTo(subtotal) > 0) {
                 throw new BadRequestException("La remise ne peut pas dépasser le sous-total (" + subtotal + ")");
             }
+            invoice.setDiscountPercent(null);
             invoice.setDiscountAmount(discountAmount.setScale(2, RoundingMode.HALF_UP));
         }
     }
