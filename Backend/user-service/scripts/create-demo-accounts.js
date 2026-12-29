@@ -2,7 +2,7 @@
 
 const { randomBytes } = require('node:crypto');
 const { Pool } = require('pg');
-const { hashPassword } = require('../auth');
+const { hashPassword } = require('../password');
 
 const accounts = [
   {

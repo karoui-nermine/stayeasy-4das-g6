@@ -12,4 +12,5 @@ public class RoomDto {
     private Long id;
     private String status;
     private BigDecimal price;
+    private Long accommodationId;
 }

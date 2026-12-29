@@ -1,0 +1,509 @@
+{
+ "info": {
+  "name": "StayEasy - Keycloak (401, 403, 200)",
+  "description": "Tests du cours. Lancer les requêtes dans l'ordre. Comptes de démonstration du realm, pour le développement local uniquement.",
+  "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+ },
+ "variable": [
+  {
+   "key": "keycloak",
+   "value": "http://localhost:8180"
+  },
+  {
+   "key": "gateway",
+   "value": "http://localhost:9000"
+  },
+  {
+   "key": "client_secret",
+   "value": "stayeasy-gateway-local-secret-change-me"
+  }
+ ],
+ "item": [
+  {
+   "name": "1. Sans jeton : 401",
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.test('Réponse 401', () => pm.response.to.have.status(401));"
+      ]
+     }
+    }
+   ],
+   "request": {
+    "auth": {
+     "type": "noauth"
+    },
+    "method": "GET",
+    "header": [],
+    "url": "{{gateway}}/api/accommodations"
+   }
+  },
+  {
+   "name": "2. Jeton du voyageur",
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.test('Réponse 200', () => pm.response.to.have.status(200));",
+       "pm.collectionVariables.set('token_voyageur', pm.response.json().access_token);"
+      ]
+     }
+    }
+   ],
+   "request": {
+    "auth": {
+     "type": "noauth"
+    },
+    "method": "POST",
+    "header": [],
+    "url": "{{keycloak}}/realms/stayeasy/protocol/openid-connect/token",
+    "body": {
+     "mode": "urlencoded",
+     "urlencoded": [
+      {
+       "key": "grant_type",
+       "value": "password"
+      },
+      {
+       "key": "client_id",
+       "value": "apiGateway"
+      },
+      {
+       "key": "client_secret",
+       "value": "{{client_secret}}"
+      },
+      {
+       "key": "username",
+       "value": "voyageur"
+      },
+      {
+       "key": "password",
+       "value": "voyageur"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "3. Jeton du propriétaire",
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.test('Réponse 200', () => pm.response.to.have.status(200));",
+       "pm.collectionVariables.set('token_proprietaire', pm.response.json().access_token);"
+      ]
+     }
+    }
+   ],
+   "request": {
+    "auth": {
+     "type": "noauth"
+    },
+    "method": "POST",
+    "header": [],
+    "url": "{{keycloak}}/realms/stayeasy/protocol/openid-connect/token",
+    "body": {
+     "mode": "urlencoded",
+     "urlencoded": [
+      {
+       "key": "grant_type",
+       "value": "password"
+      },
+      {
+       "key": "client_id",
+       "value": "apiGateway"
+      },
+      {
+       "key": "client_secret",
+       "value": "{{client_secret}}"
+      },
+      {
+       "key": "username",
+       "value": "proprio"
+      },
+      {
+       "key": "password",
+       "value": "proprio"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "4. Jeton Client Credentials (sans rôle)",
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.test('Réponse 200', () => pm.response.to.have.status(200));",
+       "pm.collectionVariables.set('token_client', pm.response.json().access_token);"
+      ]
+     }
+    }
+   ],
+   "request": {
+    "auth": {
+     "type": "noauth"
+    },
+    "method": "POST",
+    "header": [],
+    "url": "{{keycloak}}/realms/stayeasy/protocol/openid-connect/token",
+    "body": {
+     "mode": "urlencoded",
+     "urlencoded": [
+      {
+       "key": "grant_type",
+       "value": "client_credentials"
+      },
+      {
+       "key": "client_id",
+       "value": "apiGateway"
+      },
+      {
+       "key": "client_secret",
+       "value": "{{client_secret}}"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "5. Voyageur lit les hébergements : 200",
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.test('Réponse 200', () => pm.response.to.have.status(200));"
+      ]
+     }
+    }
+   ],
+   "request": {
+    "auth": {
+     "type": "bearer",
+     "bearer": [
+      {
+       "key": "token",
+       "value": "{{token_voyageur}}",
+       "type": "string"
+      }
+     ]
+    },
+    "method": "GET",
+    "header": [],
+    "url": "{{gateway}}/api/accommodations"
+   }
+  },
+  {
+   "name": "6. Voyageur supprime : 403",
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.test('Réponse 403', () => pm.response.to.have.status(403));"
+      ]
+     }
+    }
+   ],
+   "request": {
+    "auth": {
+     "type": "bearer",
+     "bearer": [
+      {
+       "key": "token",
+       "value": "{{token_voyageur}}",
+       "type": "string"
+      }
+     ]
+    },
+    "method": "DELETE",
+    "header": [],
+    "url": "{{gateway}}/api/accommodations/999999"
+   }
+  },
+  {
+   "name": "7. Propriétaire supprime : autorisé (404, ce numéro n'existe pas)",
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.test('Réponse 404', () => pm.response.to.have.status(404));"
+      ]
+     }
+    }
+   ],
+   "request": {
+    "auth": {
+     "type": "bearer",
+     "bearer": [
+      {
+       "key": "token",
+       "value": "{{token_proprietaire}}",
+       "type": "string"
+      }
+     ]
+    },
+    "method": "DELETE",
+    "header": [],
+    "url": "{{gateway}}/api/accommodations/999999"
+   }
+  },
+  {
+   "name": "8. Sans rôle : 403",
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.test('Réponse 403', () => pm.response.to.have.status(403));"
+      ]
+     }
+    }
+   ],
+   "request": {
+    "auth": {
+     "type": "bearer",
+     "bearer": [
+      {
+       "key": "token",
+       "value": "{{token_client}}",
+       "type": "string"
+      }
+     ]
+    },
+    "method": "GET",
+    "header": [],
+    "url": "{{gateway}}/api/maintenances"
+   }
+  },
+  {
+   "name": "9. Jeton du technicien",
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.test('Réponse 200', () => pm.response.to.have.status(200));",
+       "pm.collectionVariables.set('token_tech', pm.response.json().access_token);"
+      ]
+     }
+    }
+   ],
+   "request": {
+    "auth": {
+     "type": "noauth"
+    },
+    "method": "POST",
+    "header": [],
+    "url": "{{keycloak}}/realms/stayeasy/protocol/openid-connect/token",
+    "body": {
+     "mode": "urlencoded",
+     "urlencoded": [
+      {
+       "key": "grant_type",
+       "value": "password"
+      },
+      {
+       "key": "client_id",
+       "value": "apiGateway"
+      },
+      {
+       "key": "client_secret",
+       "value": "{{client_secret}}"
+      },
+      {
+       "key": "username",
+       "value": "tech"
+      },
+      {
+       "key": "password",
+       "value": "tech"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "10. Technicien lit les maintenances : 200",
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.test('Réponse 200', () => pm.response.to.have.status(200));"
+      ]
+     }
+    }
+   ],
+   "request": {
+    "auth": {
+     "type": "bearer",
+     "bearer": [
+      {
+       "key": "token",
+       "value": "{{token_tech}}",
+       "type": "string"
+      }
+     ]
+    },
+    "method": "GET",
+    "header": [],
+    "url": "{{gateway}}/api/maintenances"
+   }
+  },
+  {
+   "name": "11. Technicien lit les factures : 403",
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.test('Réponse 403', () => pm.response.to.have.status(403));"
+      ]
+     }
+    }
+   ],
+   "request": {
+    "auth": {
+     "type": "bearer",
+     "bearer": [
+      {
+       "key": "token",
+       "value": "{{token_tech}}",
+       "type": "string"
+      }
+     ]
+    },
+    "method": "GET",
+    "header": [],
+    "url": "{{gateway}}/api/invoices"
+   }
+  },
+  {
+   "name": "12. Jeton de l'administrateur",
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.test('Réponse 200', () => pm.response.to.have.status(200));",
+       "pm.collectionVariables.set('token_admin', pm.response.json().access_token);"
+      ]
+     }
+    }
+   ],
+   "request": {
+    "auth": {
+     "type": "noauth"
+    },
+    "method": "POST",
+    "header": [],
+    "url": "{{keycloak}}/realms/stayeasy/protocol/openid-connect/token",
+    "body": {
+     "mode": "urlencoded",
+     "urlencoded": [
+      {
+       "key": "grant_type",
+       "value": "password"
+      },
+      {
+       "key": "client_id",
+       "value": "apiGateway"
+      },
+      {
+       "key": "client_secret",
+       "value": "{{client_secret}}"
+      },
+      {
+       "key": "username",
+       "value": "administrateur"
+      },
+      {
+       "key": "password",
+       "value": "administrateur"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "13. Administrateur lit les notifications d'un compte : 200",
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.test('Réponse 200', () => pm.response.to.have.status(200));"
+      ]
+     }
+    }
+   ],
+   "request": {
+    "auth": {
+     "type": "bearer",
+     "bearer": [
+      {
+       "key": "token",
+       "value": "{{token_admin}}",
+       "type": "string"
+      }
+     ]
+    },
+    "method": "GET",
+    "header": [],
+    "url": "{{gateway}}/api/notifications/recipient/1"
+   }
+  },
+  {
+   "name": "14. Voyageur lit les notifications d'un autre : 403",
+   "event": [
+    {
+     "listen": "test",
+     "script": {
+      "type": "text/javascript",
+      "exec": [
+       "pm.test('Réponse 403', () => pm.response.to.have.status(403));"
+      ]
+     }
+    }
+   ],
+   "request": {
+    "auth": {
+     "type": "bearer",
+     "bearer": [
+      {
+       "key": "token",
+       "value": "{{token_voyageur}}",
+       "type": "string"
+      }
+     ]
+    },
+    "method": "GET",
+    "header": [],
+    "url": "{{gateway}}/api/notifications/recipient/1"
+   }
+  }
+ ]
+}

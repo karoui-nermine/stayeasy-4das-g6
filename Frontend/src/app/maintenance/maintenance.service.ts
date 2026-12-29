@@ -2,8 +2,8 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import {
-  ApiError, AppNotification, Maintenance, MaintenanceDetails, MaintenanceForm,
-  MaintenanceStats, MaintenanceStatus, Room, STATUS_INFO
+  Accommodation, ApiError, AppNotification, Maintenance, MaintenanceDetails, MaintenanceForm,
+  MaintenanceStats, MaintenanceStatus, Room, STATUS_INFO, Technician
 } from './maintenance.models';
 
 /**
@@ -34,7 +34,13 @@ export class MaintenanceService {
   complete(id: number): Promise<Maintenance> { return this.send('PATCH', `${this.api}/${id}/complete`); }
 
   // ---------- Chambres et notifications ----------
-  rooms(): Promise<Room[]> { return this.send('GET', '/api/rooms'); }
+  async technicians(): Promise<Technician[]> {
+    const users = await this.send<{ id: string; nom?: string; prenom?: string }[]>('GET', '/api/users/technicians');
+    return users.map(u => ({ id: String(u.id), name: [u.prenom, u.nom].filter(Boolean).join(' ') || `Compte n°${u.id}` }));
+  }
+  /** Maintenance demande ces deux listes à Accommodation (OpenFeign) : on ne choisit que des chambres qui existent. */
+  accommodations(): Promise<Accommodation[]> { return this.send('GET', `${this.api}/accommodations`); }
+  rooms(): Promise<Room[]> { return this.send('GET', `${this.api}/rooms`); }
   notifications(userId: string): Promise<AppNotification[]> {
     return this.send('GET', `/api/notifications?userId=${encodeURIComponent(userId)}`);
   }

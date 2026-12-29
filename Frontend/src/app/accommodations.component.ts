@@ -80,8 +80,9 @@ import { destinationPhotoUrl } from './destination-photo';
           </label>
         </div>
         <div class="form-actions">
+          <p class="missing" role="alert" *ngIf="accommodationNgForm.submitted && missingFields(accommodationNgForm) as missing">À compléter : {{ missing }}</p>
           <button class="secondary" type="button" (click)="cancelEdit()">Annuler</button>
-          <button class="primary" type="submit" [disabled]="saving || accommodationNgForm.invalid">
+          <button class="primary" type="submit" [disabled]="saving">
             {{ saving ? 'Enregistrement...' : 'Enregistrer' }}
           </button>
         </div>
@@ -160,6 +161,8 @@ import { destinationPhotoUrl } from './destination-photo';
     .form-grid label { display: flex; min-width: 0; flex-direction: column; gap: 6px; color: var(--violet); font-size: 12px; font-weight: 700; }
     .form-grid input, .form-grid select, .form-grid textarea { width: 100%; min-width: 0; border: 1px solid #dacbe3; border-radius: 9px; padding: 10px 12px; color: var(--ink); background: #fff; font: inherit; }
     .form-grid .full { grid-column: 1 / -1; }
+    form.ng-submitted .ng-invalid { border-color: #c93a5f; background: #fff5f7; }
+    .missing { flex: 1; margin: 0; color: #a8264c; font-size: 13px; font-weight: 700; }
     .photo-preview { position: relative; display: flex; min-height: 120px; align-items: flex-end; overflow: hidden; border-radius: 12px; background: #eee5f2; }
     .photo-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     .photo-preview span { position: relative; z-index: 1; width: 100%; padding: 9px 12px; background: linear-gradient(transparent, #21152bd9); color: #fff; font-size: 12px; }
@@ -255,10 +258,18 @@ export class AccommodationsComponent implements OnInit, OnChanges {
     this.accommodationForm = this.emptyAccommodation();
   }
 
+  /** Noms des champs obligatoires vides ou incorrects, affichés à côté du bouton Enregistrer. */
+  missingFields(form: NgForm): string {
+    const labels: Record<string, string> = { name: 'Nom', city: 'Ville', type: 'Type', status: 'Statut', address: 'Adresse',
+      maxCapacity: 'Capacité maximale', pricePerNight: 'Prix par nuit', ownerId: 'Identifiant propriétaire' };
+    return Object.keys(form.controls).filter(name => form.controls[name].invalid)
+      .map(name => labels[name] ?? name).join(', ');
+  }
+
   save(form: NgForm): void {
     if (form.invalid || !this.accommodationForm.maxCapacity || !this.accommodationForm.pricePerNight) {
       form.control.markAllAsTouched();
-      this.error = 'Veuillez renseigner tous les champs obligatoires avec des valeurs valides.';
+      this.error = '';
       return;
     }
 

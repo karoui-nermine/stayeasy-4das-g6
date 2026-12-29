@@ -74,4 +74,11 @@ public class NotificationController {
     public NotificationResponse retry(@PathVariable Long id) {
         return service.retry(id, user());
     }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Supprimer une notification (204 ; 403 si elle appartient à un autre utilisateur)")
+    public void delete(@PathVariable Long id) {
+        service.delete(id, user());
+    }
 }

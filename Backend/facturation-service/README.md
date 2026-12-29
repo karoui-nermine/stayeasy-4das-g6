@@ -396,7 +396,7 @@ curl http://localhost:9000/api/invoices/reservation/200
 
 - **Paiement en ligne** : simulé avec `PAYMENT_MOCK=true` ; avec `PAYMENT_MOCK=false` et une clé `test_`, `POST /api/invoices/{id}/pay-online` ouvre la page de test de Mollie.
 - **Paiement simulé** : les endpoints `/pay` et `/verify` simulent la confirmation de paiement sans appel réel à un prestataire externe (Flouci / Stripe).
-- **Sécurité Gateway sur `/api/invoices/**`** : un jeton du service User est obligatoire (rôles `VOYAGEUR_ETUDIANT`, `PROPRIETAIRE`, `ADMIN`). Le webhook Mollie ne passe donc pas par la Gateway : le paiement est confirmé au retour sur le site ou par le contrôle des échéances.
+- **Sécurité Gateway sur `/api/invoices/**`** : un jeton Keycloak est obligatoire (rôles `VOYAGEUR_ETUDIANT`, `PROPRIETAIRE`, `ADMIN`). Le webhook Mollie ne passe donc pas par la Gateway : le paiement est confirmé au retour sur le site ou par le contrôle des échéances.
 
 
 ---
@@ -421,7 +421,7 @@ curl http://localhost:9000/api/invoices/reservation/200
 5. **Statistiques agrégées** :
    - `GET /api/invoices/stats?ownerId=...&from=...&to=...` calculé via requêtes d'agrégation JPA (`countByStatus`, `totalBilled`, `totalPaid`, `totalUnpaid`, `totalByMonth`).
 6. **Règles d'accès par acteur** :
-   - Chaque appel exige un jeton valide du service User (HS256 avec `JWT_SECRET`, émetteur `stayeasy-user-service`, audience `stayeasy-api`, expiration), sauf `/actuator/health` et le webhook Mollie. L'identité vient du jeton (`JwtIdentityProvider`), jamais d'un en-tête `X-User-…`.
+   - Chaque appel exige un jeton Keycloak valide (RS256, clés du realm `stayeasy`, audience `stayeasy-api`, expiration), sauf `/actuator/health` et le webhook Mollie. L'identité vient du jeton (`JwtIdentityProvider`), jamais d'un en-tête `X-User-…`.
    - `VOYAGEUR_ETUDIANT` : lecture, PDF, statistiques et paiement Mollie de ses propres factures (identifiant du compte). `PROPRIETAIRE` et `ADMIN` : toutes les factures et la gestion. Autres rôles : `403`. Sans jeton : `401`.
    - **Codes promo** : `GET`/`POST /api/invoices/promo-codes` et `PATCH /api/invoices/promo-codes/{code}` (`{"active": false}`), réservés à `PROPRIETAIRE` et `ADMIN` ; `POST` (`{"code": "NOEL10"}`) et `DELETE /api/invoices/{id}/promo-code` pour appliquer ou retirer un code sur une facture `ISSUED`. Un code par facture, une utilisation par visiteur, rendue si la facture est annulée.
 7. **Réaction à `reservation.cancelled`** :
@@ -447,7 +447,7 @@ curl.exe "http://localhost:9000/api/invoices?status=ISSUED&minAmount=100&page=0&
 # 5. Statistiques
 curl.exe "http://localhost:9000/api/invoices/stats?ownerId=o1"
 
-# 6. Accès par acteur (jeton du service User obligatoire, pour tous les exemples ci-dessus aussi)
+# 6. Accès par acteur (jeton Keycloak obligatoire, pour tous les exemples ci-dessus aussi)
 curl.exe -H "Authorization: Bearer <jeton>" "http://localhost:9000/api/invoices"
 ```
 

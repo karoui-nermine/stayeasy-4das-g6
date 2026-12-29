@@ -3,17 +3,11 @@ const { timingSafeEqual } = require('node:crypto');
 const { Pool } = require('pg');
 const amqp = require('amqplib');
 const { Eureka } = require('eureka-js-client');
-const {
-  TOKEN_TTL_SECONDS,
-  hashPassword,
-  signAccessToken,
-  verifyAccessToken,
-  verifyPassword,
-} = require('./auth');
+const keycloak = require('./keycloak');
+const { verifyPassword } = require('./password');
 
 const PORT = 8087;
 const HOST = process.env.EUREKA_INSTANCE_HOST || 'localhost';
-const JWT_SECRET = process.env.JWT_SECRET;
 const INTERNAL_API_TOKEN = process.env.INTERNAL_API_TOKEN || '';
 const ROLES = ['VOYAGEUR_ETUDIANT', 'PROPRIETAIRE', 'EQUIPE_TECHNIQUE'];
 const STATUTS = ['ACTIF', 'SUSPENDU', 'DESACTIVE'];
@@ -26,12 +20,34 @@ app.use(express.json({ limit: '16kb' }));
 
 let channel = null;
 const wrap = handler => (req, res) => handler(req, res).catch(error => {
+  if (error instanceof keycloak.KeycloakUnavailable) {
+    console.error(error.message);
+    return res.status(503).json({ error: 'Keycloak ne répond pas. Démarrez-le (port 8180) puis réessayez.' });
+  }
   if (error.code === '23505') return res.status(409).json({ error: 'Cette adresse e-mail est déjà utilisée.' });
   console.error('User-service request failed:', error);
   res.status(500).json({ error: 'Erreur interne du service utilisateur.' });
 });
 
 const one = async id => (await pool.query('SELECT * FROM users WHERE id=$1', [id])).rows[0];
+/** Plusieurs écritures ensemble : tout est annulé si l'une échoue (par exemple dans Keycloak). */
+async function transaction(work) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+const duplicateEmail = () => Object.assign(new Error('E-mail déjà utilisé dans Keycloak'), { code: '23505' });
+
 const view = user => ({
   id: user.id,
   keycloakId: user.keycloak_id,
@@ -52,7 +68,7 @@ function safeEqual(left, right) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-function authenticate(req, res, next) {
+async function authenticate(req, res, next) {
   const internalToken = req.get('X-Internal-Service-Token');
   if (INTERNAL_API_TOKEN && internalToken && safeEqual(internalToken, INTERNAL_API_TOKEN)) {
     req.auth = { service: true, roles: [] };
@@ -62,11 +78,15 @@ function authenticate(req, res, next) {
   const match = /^Bearer\s+(.+)$/i.exec(req.get('Authorization') || '');
   if (!match) return res.status(401).json({ error: 'Authentification requise.' });
   try {
-    req.auth = verifyAccessToken(match[1], JWT_SECRET);
-    return next();
-  } catch {
+    const claims = await keycloak.verifyToken(match[1]);
+    req.auth = { sub: claims.sub, roles: keycloak.rolesOf(claims) };
+  } catch (error) {
+    if (error instanceof keycloak.KeycloakUnavailable) {
+      return res.status(503).json({ error: 'Keycloak ne répond pas.' });
+    }
     return res.status(401).json({ error: 'Jeton invalide ou expiré.' });
   }
+  return next();
 }
 
 function requireAdmin(req, res, next) {
@@ -160,42 +180,106 @@ app.post('/api/auth/register', wrap(async (req, res) => {
     return res.status(400).json({ error: 'Vérifiez votre nom, prénom et numéro de téléphone.' });
   }
 
-  const passwordHash = await hashPassword(password);
-  const result = await pool.query(
-    `INSERT INTO users(keycloak_id,password_hash,nom,prenom,email,telephone,role,statut)
-     VALUES(NULL,$1,$2,$3,$4,$5,$6,'ACTIF') RETURNING *`,
-    [passwordHash, nom, prenom, email, telephone || null, role],
-  );
-  const user = result.rows[0];
+  // Le compte est créé dans la base ET dans Keycloak ; seul Keycloak connaît le mot de passe.
+  let keycloakId = null;
+  let user;
+  try {
+    user = await transaction(async client => {
+      const inserted = (await client.query(
+        `INSERT INTO users(nom,prenom,email,telephone,role,statut) VALUES($1,$2,$3,$4,$5,'ACTIF') RETURNING *`,
+        [nom, prenom, email, telephone || null, role],
+      )).rows[0];
+      keycloakId = await keycloak.createUser(inserted, password);
+      if (!keycloakId) throw duplicateEmail();
+      return (await client.query('UPDATE users SET keycloak_id=$1 WHERE id=$2 RETURNING *', [keycloakId, inserted.id])).rows[0];
+    });
+  } catch (error) {
+    if (keycloakId) await keycloak.deleteUser(keycloakId).catch(() => {});
+    throw error;
+  }
   publishRegistered(user);
-  return res.status(201).json({
-    accessToken: signAccessToken(user, JWT_SECRET),
-    tokenType: 'Bearer',
-    expiresIn: TOKEN_TTL_SECONDS,
-    user: view(user),
-  });
+  return res.status(201).json(session(await keycloak.passwordToken(email, password), user));
 }));
+
+const session = (token, user) => ({
+  accessToken: token.access_token,
+  tokenType: 'Bearer',
+  expiresIn: token.expires_in,
+  idToken: token.id_token,
+  user: view(user),
+});
+
+const link = async (user, keycloakId) => (await pool.query(
+  'UPDATE users SET keycloak_id=$1 WHERE id=$2 RETURNING *', [keycloakId, user.id],
+)).rows[0];
 
 app.post('/api/auth/login', wrap(async (req, res) => {
   const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   const password = typeof req.body.password === 'string' ? req.body.password : '';
-  if (!validEmail(email) || password.length > 128) {
-    return res.status(401).json({ error: 'Adresse e-mail ou mot de passe incorrect.' });
+  const refused = () => res.status(401).json({ error: 'Adresse e-mail ou mot de passe incorrect.' });
+  if (!validEmail(email) || !password || password.length > 128) return refused();
+
+  let user = (await pool.query('SELECT * FROM users WHERE lower(email)=lower($1) LIMIT 1', [email])).rows[0];
+  if (user && user.statut !== 'ACTIF') return refused();
+  let token = await keycloak.passwordToken(email, password);
+
+  if (!token) {
+    // Compte créé avant Keycloak : l'ancien mot de passe est vérifié une dernière fois, puis confié à Keycloak.
+    if (!user || user.keycloak_id || !await verifyPassword(password, user.password_hash)) return refused();
+    let keycloakId = await keycloak.createUser(user, password);
+    if (!keycloakId) {
+      keycloakId = await keycloak.findIdByEmail(email);
+      if (!keycloakId) return refused();
+      await keycloak.setPassword(keycloakId, password);
+      await keycloak.setRole(keycloakId, user.role);
+      await keycloak.linkUser(keycloakId, user.id);
+    }
+    user = await link(user, keycloakId);
+    token = await keycloak.passwordToken(email, password);
+    if (!token) return refused();
+    return res.json(session(token, user));
   }
 
-  const result = await pool.query('SELECT * FROM users WHERE lower(email)=lower($1) LIMIT 1', [email]);
-  const user = result.rows[0];
-  const passwordHash = user?.password_hash;
-  if (!passwordHash || !await verifyPassword(password, passwordHash) || user.statut !== 'ACTIF') {
-    return res.status(401).json({ error: 'Adresse e-mail ou mot de passe incorrect.' });
-  }
+  return openSession(res, token, user, email, () => keycloak.passwordToken(email, password));
+}));
 
-  return res.json({
-    accessToken: signAccessToken(user, JWT_SECRET),
-    tokenType: 'Bearer',
-    expiresIn: TOKEN_TTL_SECONDS,
-    user: view(user),
-  });
+/** Relie le compte Keycloak à la base StayEasy, puis renvoie le jeton au site. */
+async function openSession(res, token, user, email, renew) {
+  const claims = await keycloak.verifyToken(token.access_token);
+  // Keycloak décide du rôle : la base suit ce qui est attribué dans sa console.
+  const role = keycloak.APP_ROLES.find(name => keycloak.rolesOf(claims).includes(name));
+  if (!role) return res.status(403).json({ error: 'Aucun rôle StayEasy ne vous est attribué dans Keycloak.' });
+
+  if (!user || !user.keycloak_id) {
+    // Compte créé à la main dans la console Keycloak : on lui donne un numéro StayEasy.
+    const keycloakId = await keycloak.findIdByEmail(email);
+    user ??= (await pool.query(
+      `INSERT INTO users(nom,prenom,email,role,statut) VALUES($1,$2,$3,$4,'ACTIF') RETURNING *`,
+      [claims.family_name ?? '', claims.given_name ?? '', email, role],
+    )).rows[0];
+    await keycloak.linkUser(keycloakId, user.id);
+    user = await link(user, keycloakId);
+    token = await renew();
+  }
+  if (user.role !== role) {
+    user = (await pool.query('UPDATE users SET role=$1 WHERE id=$2 RETURNING *', [role, user.id])).rows[0];
+  }
+  return res.json(session(token, user));
+}
+
+// Connexion par la page de Keycloak (http://localhost:8180) : le site envoie le code reçu dans l'adresse de retour.
+app.post('/api/auth/keycloak', wrap(async (req, res) => {
+  const { code, redirectUri, codeVerifier } = req.body;
+  if (![code, redirectUri, codeVerifier].every(value => typeof value === 'string' && value && value.length <= 2048)) {
+    return res.status(400).json({ error: 'Réponse de Keycloak incomplète.' });
+  }
+  const token = await keycloak.codeToken(code, redirectUri, codeVerifier);
+  if (!token) return res.status(401).json({ error: 'Connexion Keycloak expirée. Recommencez.' });
+  const email = (await keycloak.verifyToken(token.access_token)).email?.toLowerCase();
+  if (!email) return res.status(403).json({ error: 'Ce compte Keycloak n’a pas d’adresse e-mail.' });
+  const user = (await pool.query('SELECT * FROM users WHERE lower(email)=lower($1) LIMIT 1', [email])).rows[0];
+  if (user && user.statut !== 'ACTIF') return res.status(403).json({ error: 'Ce compte est suspendu.' });
+  return openSession(res, token, user, email, async () => ({ ...token, ...await keycloak.refreshToken(token) }));
 }));
 
 app.use('/api/users', authenticate);
@@ -224,6 +308,16 @@ app.get('/api/users/keycloak/:kid', requireAdminOrService, wrap(async (req, res)
   return result.rows[0] ? res.json(view(result.rows[0])) : res.sendStatus(404);
 }));
 
+// Techniciens à qui confier une intervention (page Maintenance) : seulement l'id et le nom, jamais l'e-mail.
+app.get('/api/users/technicians', wrap(async (req, res) => {
+  const allowed = req.auth.service || ['ADMIN', 'PROPRIETAIRE', 'EQUIPE_TECHNIQUE'].some(role => hasRole(req.auth, role));
+  if (!allowed) return res.status(403).json({ error: 'Accès réservé à la gestion de la maintenance.' });
+  const result = await pool.query(
+    "SELECT id, nom, prenom FROM users WHERE role='EQUIPE_TECHNIQUE' AND statut='ACTIF' ORDER BY prenom, nom, id",
+  );
+  return res.json(result.rows.map(user => ({ id: String(user.id), nom: user.nom, prenom: user.prenom })));
+}));
+
 app.get('/api/users/:id', requireOwnerOrAdmin, wrap(async (req, res) => {
   const user = await one(req.params.id);
   return user ? res.json(view(user)) : res.sendStatus(404);
@@ -239,19 +333,23 @@ app.put('/api/users/:id', requireOwnerOrAdmin, wrap(async (req, res) => {
   if (body.role !== undefined && (!hasRole(req.auth, 'ADMIN') || !ROLES.includes(body.role))) {
     return res.status(403).json({ error: 'Seul un administrateur peut modifier le rôle.' });
   }
-  const result = await pool.query(
-    `UPDATE users SET nom=$1,prenom=$2,email=$3,telephone=$4,role=$5
-     WHERE id=$6 RETURNING *`,
-    [
-      body.nom ?? user.nom,
-      body.prenom ?? user.prenom,
-      body.email?.trim().toLowerCase() ?? user.email,
-      body.telephone ?? user.telephone,
-      body.role ?? user.role,
-      user.id,
-    ],
-  );
-  return res.json(view(result.rows[0]));
+  const updated = await transaction(async client => {
+    const saved = (await client.query(
+      `UPDATE users SET nom=$1,prenom=$2,email=$3,telephone=$4,role=$5
+       WHERE id=$6 RETURNING *`,
+      [
+        body.nom ?? user.nom,
+        body.prenom ?? user.prenom,
+        body.email?.trim().toLowerCase() ?? user.email,
+        body.telephone ?? user.telephone,
+        body.role ?? user.role,
+        user.id,
+      ],
+    )).rows[0];
+    if (saved.keycloak_id && !await keycloak.updateUser(saved)) throw duplicateEmail();
+    return saved;
+  });
+  return res.json(view(updated));
 }));
 
 app.get('/api/users/:id/profil', requireOwnerOrAdmin, wrap(async (req, res) => {
@@ -277,18 +375,19 @@ for (const [route, column] of [
 
 app.put('/api/users/:id/statut', requireAdmin, wrap(async (req, res) => {
   if (!STATUTS.includes(req.body.statut)) return res.status(400).json({ error: 'Statut invalide.' });
-  const result = await pool.query(
-    'UPDATE users SET statut=$1 WHERE id=$2 RETURNING *',
-    [req.body.statut, req.params.id],
-  );
-  return result.rowCount ? res.json(view(result.rows[0])) : res.sendStatus(404);
+  const updated = await transaction(async client => {
+    const saved = (await client.query(
+      'UPDATE users SET statut=$1 WHERE id=$2 RETURNING *',
+      [req.body.statut, req.params.id],
+    )).rows[0];
+    // Un compte suspendu est aussi désactivé dans Keycloak : il ne peut plus obtenir de jeton.
+    if (saved?.keycloak_id) await keycloak.updateUser(saved);
+    return saved;
+  });
+  return updated ? res.json(view(updated)) : res.sendStatus(404);
 }));
 
 async function start() {
-  if (typeof JWT_SECRET !== 'string' || Buffer.byteLength(JWT_SECRET, 'utf8') < 32) {
-    throw new Error('Configurez JWT_SECRET avec au moins 32 octets.');
-  }
-
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users(
       id SERIAL PRIMARY KEY,

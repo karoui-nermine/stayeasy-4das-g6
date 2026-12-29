@@ -145,16 +145,12 @@ En local, ce qui est propre au PC (le mot de passe MySQL de XAMPP est vide) n'es
 4. **Keycloak sans Docker** (connexion à l'interface Angular, port 8180) : voir ci-dessous.
 
 **Keycloak sans Docker**
-1. Télécharger Keycloak (archive `.zip`, https://www.keycloak.org/downloads) et l'extraire. Keycloak 26 demande **Java 21** (aussi installable par IntelliJ dans `%USERPROFILE%\.jdks`).
-2. Copier `infra/keycloak/stayeasy-realm.json` dans le dossier `data\import\` de Keycloak, en ajoutant `"http://localhost:4200/*"` dans `redirectUris` du client `stayeasy-frontend` (le fichier du projet ne prévoit que le port 3000 du frontend en Docker).
-3. Lancer, dans le dossier de Keycloak :
-   ```powershell
-   $env:JAVA_HOME = "$env:USERPROFILE\.jdks\<jdk-21>"
-   $env:KC_BOOTSTRAP_ADMIN_USERNAME = 'admin'; $env:KC_BOOTSTRAP_ADMIN_PASSWORD = 'admin'
-   bin\kc.bat start-dev --http-port=8180 --import-realm
-   ```
-   Dans IntelliJ, la même chose sans fenêtre de commande : configuration **JAR Application** sur `lib\quarkus-run.jar` de Keycloak, *Program arguments* `start-dev --http-port=8180 --import-realm`, *JRE* = Java 21, variables d'environnement `KC_BOOTSTRAP_ADMIN_USERNAME=admin` et `KC_BOOTSTRAP_ADMIN_PASSWORD=admin`, et en *VM options* les options Java que `bin\kc.bat` passe à Java (dont `-Dkc.home.dir=<dossier de Keycloak>`).
-4. Vérifier http://localhost:8180/realms/stayeasy (console d'administration : http://localhost:8180, `admin` / `admin`). Comptes de démonstration du realm : `tech` / `tech` (EQUIPE_TECHNIQUE), `proprio` / `proprio` (PROPRIETAIRE), `voyageur` / `voyageur`.
+
+Keycloak 26.8.4 tourne sur le port **8180**. Une seule commande, depuis la racine du projet :
+```powershell
+.\infra\keycloak\demarrer-keycloak.cmd
+```
+Vérifier http://localhost:8180/realms/stayeasy. Comptes, rôles et explications : [infra/keycloak/README.md](../../infra/keycloak/README.md).
 
 **Réglages donnés au lancement** (dans IntelliJ : *Run → Edit Configurations…*). Aucun fichier des autres services n'est modifié :
 
@@ -187,7 +183,7 @@ Pour une **2e instance** de Maintenance (atelier Eureka, montée en charge) : la
 ```powershell
 docker compose up --build
 ```
-Attention aux conflits de ports avec les outils installés sur le PC : arrêter **MySQL dans XAMPP** (3306) et le **service Windows RabbitMQ** (5672/15672) avant de lancer Docker. En Docker, la Gateway exige un jeton Keycloak avec le rôle `EQUIPE_TECHNIQUE` ou `PROPRIETAIRE` : obtenir un jeton auprès de Keycloak (http://localhost:8180, compte de démonstration `tech`, client `stayeasy-frontend`) puis, dans Postman, **Authorization → Bearer Token**.
+Attention aux conflits de ports avec les outils installés sur le PC : arrêter **MySQL dans XAMPP** (3306) et le **service Windows RabbitMQ** (5672/15672) avant de lancer Docker. En Docker, la Gateway exige un jeton Keycloak avec le rôle `EQUIPE_TECHNIQUE` ou `PROPRIETAIRE` : obtenir un jeton auprès de Keycloak (http://localhost:8180, compte de démonstration `tech`, client `apiGateway`) puis, dans Postman, **Authorization → Bearer Token**.
 
 ## 6. Endpoints (toujours via la Gateway : `http://localhost:9000`)
 
@@ -195,6 +191,8 @@ Attention aux conflits de ports avec les outils installés sur le PC : arrêter 
 |---|---|---|---|---|---|
 | 0a | GET | `/api/maintenances/stats` | Chiffres clés pour le tableau de bord : nombre par statut, type et priorité, chambres à resynchroniser, durée moyenne d'une intervention | — | 200 |
 | 0b | GET | `/api/maintenances/system` | État de l'architecture vu par Maintenance : instance qui répond (`maintenance:8083`), MySQL et RabbitMQ (Actuator), services inscrits dans Eureka (`DiscoveryClient`) | — | 200 |
+| 0c | GET | `/api/maintenances/accommodations` | Hébergements où signaler un problème, lus chez Accommodation (Feign) | — | 200, 502, 503 |
+| 0d | GET | `/api/maintenances/rooms?accommodationId=1` | Chambres à choisir, lues chez Accommodation (Feign) ; toutes si `accommodationId` est absent | — | 200, 404, 502, 503 |
 | 1 | POST | `/api/maintenances` | Créer une demande (Feign + événement `maintenance.created`) | `MaintenanceRequest` | 201, 400, 404, 503 |
 | 2 | GET | `/api/maintenances` | Lister (filtres optionnels `?status=` et `?type=`) | — | 200, 400 |
 | 3 | GET | `/api/maintenances/{id}` | Consulter par ID | — | 200, 404 |
@@ -286,7 +284,7 @@ Réponse **201 Created** :
 **Démonstration**
 | Étape | Action (Postman) | Résultat attendu |
 |---|---|---|
-| 1 | `POST /api/rooms` (body au §9) | 201, chambre créée (id 1) |
+| 1 | `GET /api/maintenances/accommodations`, puis `GET /api/maintenances/rooms?accommodationId=1` | **200** : les chambres viennent d'Accommodation ; console : `---> GET http://accommodation/api/rooms?accommodationId=1`. Choisir un `id` de la liste (ici 1) |
 | 2 | `POST /api/maintenances` avec `"roomId": 1` | **201**, statut PENDING ; console : `---> GET http://accommodation/api/rooms/1` puis `[Feign] Chambre 1 trouvee chez Accommodation` |
 | 3 | `GET /api/rooms/1` | statut `EN_MAINTENANCE` |
 | 3b | `GET /api/maintenances/{id}/details` | **200** : `{ "maintenance": {...}, "room": { "id": 1, "number": "101", "status": "EN_MAINTENANCE", ... } }` |

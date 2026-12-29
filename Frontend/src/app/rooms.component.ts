@@ -86,8 +86,9 @@ interface RoomForm {
           </label>
         </div>
         <div class="form-actions">
+          <p class="missing" role="alert" *ngIf="roomNgForm.submitted && missingFields(roomNgForm) as missing">À compléter : {{ missing }}</p>
           <button class="secondary" type="button" (click)="cancelEdit()">Annuler</button>
-          <button class="primary" type="submit" [disabled]="saving || roomNgForm.invalid">
+          <button class="primary" type="submit" [disabled]="saving">
             {{ saving ? 'Enregistrement...' : 'Enregistrer' }}
           </button>
         </div>
@@ -141,6 +142,8 @@ interface RoomForm {
     .form-grid label { display: flex; min-width: 0; flex-direction: column; gap: 6px; color: var(--violet); font-size: 12px; font-weight: 700; }
     .form-grid input, .form-grid select { width: 100%; min-width: 0; border: 1px solid #dacbe3; border-radius: 9px; padding: 10px 12px; color: var(--ink); background: #fff; font: inherit; }
     .form-actions { justify-content: flex-end; margin-top: 16px; }
+    form.ng-submitted .ng-invalid { border-color: #c93a5f; background: #fff5f7; }
+    .missing { flex: 1; margin: 0; color: #a8264c; font-size: 13px; font-weight: 700; }
     .secondary { border: 1px solid #d8c9e1; border-radius: 10px; padding: 11px 16px; background: #fff; color: var(--violet); cursor: pointer; font: inherit; font-weight: 700; }
     .status { display: inline-block; padding: 5px 8px; border-radius: 20px; background: var(--turq-soft); color: #27787a; font-size: 11px; font-weight: 800; }
     .row-actions button { border: 0; border-radius: 8px; padding: 7px 9px; cursor: pointer; font-size: 12px; font-weight: 700; }
@@ -222,12 +225,20 @@ export class RoomsComponent implements OnInit, OnChanges {
     this.roomForm = this.emptyRoom();
   }
 
+  /** Noms des champs obligatoires vides ou incorrects, affichés à côté du bouton Enregistrer. */
+  missingFields(form: NgForm): string {
+    const labels: Record<string, string> = { number: 'Numéro', type: 'Type', capacity: 'Capacité', price: 'Prix par nuit',
+      accommodationId: 'Hébergement', status: 'Statut' };
+    return Object.keys(form.controls).filter(name => form.controls[name].invalid)
+      .map(name => labels[name] ?? name).join(', ');
+  }
+
   save(form: NgForm): void {
     const { capacity, price, accommodationId } = this.roomForm;
     if (form.invalid || capacity === null || capacity <= 0 ||
         price === null || price <= 0 || accommodationId === null) {
       form.control.markAllAsTouched();
-      this.error = 'Renseignez les champs obligatoires avec une capacité et un prix supérieurs à zéro.';
+      this.error = '';
       return;
     }
 

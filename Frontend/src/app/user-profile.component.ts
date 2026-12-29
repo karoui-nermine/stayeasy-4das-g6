@@ -124,6 +124,7 @@ export class UserProfileComponent {
 
   get roleLabel(): string {
     switch (this.profile?.role) {
+      case 'ADMIN': return 'Administrateur';
       case 'PROPRIETAIRE': return 'Propriétaire';
       case 'EQUIPE_TECHNIQUE': return 'Équipe technique';
       case 'VOYAGEUR_ETUDIANT': return 'Voyageur / Étudiant';

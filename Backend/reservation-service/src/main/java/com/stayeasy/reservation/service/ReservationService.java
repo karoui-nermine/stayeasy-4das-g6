@@ -13,6 +13,8 @@ import com.stayeasy.reservation.exception.ResourceNotFoundException;
 import com.stayeasy.reservation.exception.ServiceUnavailableException;
 import com.stayeasy.reservation.mapper.ReservationMapper;
 import com.stayeasy.reservation.repository.ReservationRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -24,6 +26,8 @@ import java.util.List;
 
 @Service
 public class ReservationService {
+
+    private static final Logger log = LoggerFactory.getLogger(ReservationService.class);
 
     private final ReservationRepository repository;
     private final ReservationMapper mapper;
@@ -72,6 +76,10 @@ public class ReservationService {
         Reservation reservation = mapper.toEntity(request);
         reservation.setId(null);
         reservation.setStatus("PENDING");
+        String ownerId = findOwnerId(room);
+        if (ownerId != null) {
+            reservation.setOwnerId(ownerId);
+        }
         reservation.setTotalAmount(room.getPrice().multiply(BigDecimal.valueOf(nights)));
         reservation.setExpiresAt(LocalDateTime.now().plusMinutes(15));
         Reservation saved = repository.save(reservation);
@@ -175,6 +183,19 @@ public class ReservationService {
             throw new ResourceNotFoundException("Chambre introuvable");
         } catch (Exception e) {
             throw new ServiceUnavailableException("Service Accommodation indisponible");
+        }
+    }
+
+    /** Propriétaire de l'hébergement, à prévenir par notification. Son absence ne bloque pas la réservation. */
+    private String findOwnerId(RoomDto room) {
+        if (room.getAccommodationId() == null) {
+            return null;
+        }
+        try {
+            return accommodationClient.getAccommodation(room.getAccommodationId()).getOwnerId();
+        } catch (Exception e) {
+            log.warn("Propriétaire introuvable pour l'hébergement {} : {}", room.getAccommodationId(), e.getMessage());
+            return null;
         }
     }
 

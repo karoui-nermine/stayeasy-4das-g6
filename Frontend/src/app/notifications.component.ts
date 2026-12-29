@@ -1,4 +1,4 @@
-import { Component, EventEmitter, OnInit, Output } from '@angular/core';
+import { Component, AfterViewInit, ElementRef, EventEmitter, NgZone, OnDestroy, OnInit, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService } from './api.service';
@@ -26,7 +26,7 @@ export interface AppNotification {
 }
 
 type Filter = 'all' | 'unread' | 'failed';
-export type Kind = 'reservation' | 'payment' | 'maintenance' | 'colocation' | 'system';
+export type Kind = 'reservation' | 'payment' | 'maintenance' | 'colocation' | 'accommodation' | 'system';
 
 interface Group { label: string; items: AppNotification[]; }
 
@@ -37,6 +37,7 @@ export function notificationKind(n: AppNotification): Kind {
   if (t.includes('PAYMENT') || t.includes('FACTURATION') || t.includes('INVOICE')) return 'payment';
   if (t.includes('MAINTENANCE')) return 'maintenance';
   if (t.includes('COLOCATION')) return 'colocation';
+  if (t.includes('ACCOMMODATION')) return 'accommodation';
   return 'system';
 }
 
@@ -56,6 +57,7 @@ export const KIND_META: Record<Kind, { label: string; icon: string }> = {
   payment: { label: 'Paiement', icon: 'M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 3h18M7 15h4' },
   maintenance: { label: 'Maintenance', icon: 'M14.7 6.3a4 4 0 0 0-5.4 5.1L4 16.7V20h3.3l5.3-5.3a4 4 0 0 0 5.1-5.4l-2.4 2.4-2.4-.6-.6-2.4 2.4-2.4Z' },
   colocation: { label: 'Colocation', icon: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7 0a2.5 2.5 0 1 0 0-5M3 20a6 6 0 0 1 12 0M16 14a5 5 0 0 1 5 6' },
+  accommodation: { label: 'Hébergement', icon: 'M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1v-8Z' },
   system: { label: 'Système', icon: 'M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8Zm4.3 12a2 2 0 0 0 3.4 0' },
 };
 
@@ -68,28 +70,42 @@ export const KIND_META: Record<Kind, { label: string; icon: string }> = {
     <!-- ============ Bandeau ============ -->
     <div class="hero">
       <div class="aurora" aria-hidden="true"><span class="a1"></span><span class="a2"></span></div>
+      <div class="sparks" aria-hidden="true"><i *ngFor="let p of sparks" [style.--x]="p.x" [style.--w]="p.w" [style.--d]="p.d" [style.--t]="p.t" [style.--s]="p.s"></i></div>
+      <svg class="trail" viewBox="0 0 1000 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <path class="way" d="M1010 24 C 860 190 640 12 420 40 S 190 20 96 92"/><path class="plane" d="M9 0-8-7-4 0-8 7Z"/>
+      </svg>
+      <div class="hero-main">
+      <div class="bell-art" [class.quiet]="!unreadCount" aria-hidden="true">
+        <span class="wave"></span><span class="wave"></span>
+        <span class="orb o1"><svg viewBox="0 0 24 24"><path [attr.d]="meta.payment.icon"/></svg></span>
+        <span class="orb o2"><svg viewBox="0 0 24 24"><path [attr.d]="meta.reservation.icon"/></svg></span>
+        <span class="orb o3"><svg viewBox="0 0 24 24"><path [attr.d]="meta.colocation.icon"/></svg></span>
+        <span class="bell-disc"><svg viewBox="0 0 24 24"><path class="bc" d="M10.3 20a2 2 0 0 0 3.4 0"/><path class="bb" d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8Z"/></svg></span>
+        <span class="bell-n" *ngIf="unreadCount">{{unreadCount > 99 ? '99+' : unreadCount}}</span>
+      </div>
       <div class="hero-text">
         <span class="chip"><i></i>MS6 · Espace {{auth.roleLabel}}</span>
         <h2>Centre de notifications</h2>
         <p>{{intro}}</p>
       </div>
+      </div>
       <div class="hero-kpis">
-        <button class="hk" [class.on]="filter==='all'" (click)="setFilter('all')"><small>Total</small><b>{{items.length}}</b></button>
-        <button class="hk" [class.on]="filter==='unread'" (click)="setFilter('unread')"><small>Non lues</small><b>{{unreadCount}}</b><i class="dot pink" *ngIf="unreadCount"></i></button>
-        <button class="hk" [class.on]="filter==='failed'" (click)="setFilter('failed')"><small>En échec</small><b>{{failedCount}}</b></button>
+        <button class="hk" [class.on]="filter==='all'" (click)="setFilter('all')"><small>Total</small><b>{{up(items.length)}}</b></button>
+        <button class="hk" [class.on]="filter==='unread'" (click)="setFilter('unread')"><small>Non lues</small><b>{{up(unreadCount)}}</b><i class="dot pink" *ngIf="unreadCount"></i></button>
+        <button class="hk" [class.on]="filter==='failed'" (click)="setFilter('failed')"><small>En échec</small><b>{{up(failedCount)}}</b></button>
         <div class="hk rate">
           <svg class="ring" viewBox="0 0 44 44"><circle cx="22" cy="22" r="18" class="rb"/><circle cx="22" cy="22" r="18" class="rf" [attr.stroke-dasharray]="rateDash"/></svg>
-          <span><small>Taux d'envoi</small><b>{{deliveryRate}}%</b></span>
+          <span><small>Taux d'envoi</small><b>{{up(deliveryRate)}}%</b></span>
         </div>
       </div>
     </div>
 
     <!-- ============ Boîte de réception ============ -->
-    <div class="inbox" [class.has-sel]="selected">
+    <div class="inbox" [class.has-sel]="selected" [class.all-read]="celebrate">
       <!-- Colonne liste -->
       <div class="list-col">
         <div class="toolbar">
-          <div class="seg" role="tablist">
+          <div class="seg" role="tablist" [style.--at]="filterIndex">
             <button *ngFor="let f of filters" role="tab" [attr.aria-selected]="filter===f.id" [class.on]="filter===f.id" (click)="setFilter(f.id)">
               {{f.label}}<span>{{countFor(f.id)}}</span>
             </button>
@@ -98,7 +114,7 @@ export const KIND_META: Record<Kind, { label: string; icon: string }> = {
             <button class="ibtn" (click)="markAllRead()" [disabled]="!unreadCount || busyAll" title="Tout marquer comme lu" aria-label="Tout marquer comme lu">
               <svg viewBox="0 0 24 24"><path d="m2 12 4 4 7-8m-2 8 1 0 8-9"/></svg>
             </button>
-            <button class="ibtn" (click)="load()" [class.spin]="loading" title="Actualiser" aria-label="Actualiser">
+            <button class="ibtn" (click)="refresh()" [class.spin]="loading" title="Actualiser" aria-label="Actualiser">
               <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>
             </button>
           </div>
@@ -125,9 +141,9 @@ export const KIND_META: Record<Kind, { label: string; icon: string }> = {
         </div>
 
         <div class="list" *ngIf="!loading || items.length">
-          <ng-container *ngFor="let g of groups">
+          <ng-container *ngFor="let g of groups; trackBy: trackGroup">
             <h3 class="day">{{g.label}}<span>{{g.items.length}}</span></h3>
-            <button *ngFor="let n of g.items; trackBy: trackById" class="row"
+            <button *ngFor="let n of g.items; trackBy: trackById; index as i" class="row" [style.--i]="i"
                     [class.unread]="!n.readAt" [class.sel]="openId===n.id" [attr.data-kind]="kindOf(n)" (click)="toggle(n)">
               <span class="r-ico"><svg viewBox="0 0 24 24"><path [attr.d]="meta[kindOf(n)].icon"/></svg></span>
               <span class="r-body">
@@ -153,7 +169,8 @@ export const KIND_META: Record<Kind, { label: string; icon: string }> = {
 
       <!-- Colonne détail -->
       <aside class="detail-col">
-        <ng-container *ngIf="selected as n; else noSel">
+        <!-- ngFor suivi par id : le bloc est recréé (donc ré-animé) seulement quand on change de notification -->
+        <div class="d-anim" *ngFor="let n of selectedList; trackBy: trackById">
           <div class="d-head" [attr.data-kind]="kindOf(n)">
             <button class="ibtn close" (click)="openId=null" title="Fermer" aria-label="Fermer le détail"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
             <span class="d-ico"><svg viewBox="0 0 24 24"><path [attr.d]="meta[kindOf(n)].icon"/></svg></span>
@@ -185,7 +202,7 @@ export const KIND_META: Record<Kind, { label: string; icon: string }> = {
             <div><dt>Envoyée en tant que</dt><dd>{{roleName(n.recipientRole)}}</dd></div>
             <div><dt>Canal</dt><dd>{{n.channel === 'EMAIL' ? 'Email' : 'In-app'}}</dd></div>
             <div><dt>Service source</dt><dd>{{n.sourceService || '—'}}</dd></div>
-            <div><dt>Type</dt><dd>{{n.type}}</dd></div>
+            <div class="wide"><dt>Type</dt><dd>{{n.type}}</dd></div>
             <div class="wide" *ngIf="n.eventId"><dt>Événement RabbitMQ</dt><dd><code>{{n.eventId}}</code></dd></div>
           </dl>
 
@@ -197,18 +214,27 @@ export const KIND_META: Record<Kind, { label: string; icon: string }> = {
               <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>Relancer l'envoi
             </button>
             <span class="d-ok" *ngIf="n.readAt && n.status==='SENT'"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 7"/></svg>Envoyée et lue</span>
+            <button class="btn del" *ngIf="confirmId!==n.id" (click)="confirmId=n.id" [disabled]="busy.has(n.id)">
+              <svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>Supprimer
+            </button>
+            <div class="d-confirm" *ngIf="confirmId===n.id" role="alert">
+              <span>Supprimer définitivement cette notification ?</span>
+              <button class="btn ghost" (click)="confirmId=null">Annuler</button>
+              <button class="btn del solid" (click)="remove(n)" [disabled]="busy.has(n.id)">Oui, supprimer</button>
+            </div>
           </div>
-        </ng-container>
-        <ng-template #noSel>
+        </div>
+        <ng-container *ngIf="!selected">
           <div class="no-sel">
             <span class="ns-art" aria-hidden="true"><span></span><span></span><span></span></span>
             <b>Sélectionnez une notification</b>
             <small>Son contenu, son parcours (créée, envoyée, lue) et ses informations s'afficheront ici.</small>
           </div>
-        </ng-template>
+        </ng-container>
       </aside>
     </div>
 
+    <div class="party" *ngIf="celebrate" aria-hidden="true"><i *ngFor="let p of confetti" [style.--x]="p.x" [style.--y]="p.y" [style.--r]="p.r" [style.--k]="p.k" [style.--t]="p.t"></i></div>
     <div class="toast" *ngIf="toast" role="status"><svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 7"/></svg>{{toast}}</div>
   </section>`,
   styles: [`
@@ -272,7 +298,7 @@ export const KIND_META: Record<Kind, { label: string; icon: string }> = {
   .kinds button:hover{border-color:#d9cfe3}
   .kinds button.on{background:var(--ink);border-color:var(--ink);color:#fff}
   .kinds button.on svg,.kinds button.on span{color:#fff}
-  .kinds [data-kind=payment]{--c:#2a9d9f}.kinds [data-kind=maintenance]{--c:#d9851a}.kinds [data-kind=colocation]{--c:#9b5fb0}.kinds [data-kind=system]{--c:#6f6280}
+  .kinds [data-kind=payment]{--c:#2a9d9f}.kinds [data-kind=maintenance]{--c:#d9851a}.kinds [data-kind=colocation]{--c:#9b5fb0}.kinds [data-kind=accommodation]{--c:#3f6fd1}.kinds [data-kind=system]{--c:#6f6280}
 
   .error{display:flex;gap:10px;align-items:flex-start;margin:14px 18px 0;padding:12px 14px;border-radius:12px;background:#fff5f7;border:1px solid #f7d2dc;color:#a8264c;font-size:13px}
 
@@ -289,6 +315,7 @@ export const KIND_META: Record<Kind, { label: string; icon: string }> = {
   .row[data-kind=payment],.d-head[data-kind=payment]{--c:#2a9d9f;--s:#e3f4f4}
   .row[data-kind=maintenance],.d-head[data-kind=maintenance]{--c:#d9851a;--s:#fdf1df}
   .row[data-kind=colocation],.d-head[data-kind=colocation]{--c:#9b5fb0;--s:#f6eafa}
+  .row[data-kind=accommodation],.d-head[data-kind=accommodation]{--c:#3f6fd1;--s:#e8eefb}
   .row[data-kind=system],.d-head[data-kind=system]{--c:#6f6280;--s:#f1eef4}
   .r-ico{position:relative;width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:var(--s);color:var(--c)}
   .r-ico svg{width:19px;height:19px}
@@ -367,6 +394,12 @@ export const KIND_META: Record<Kind, { label: string; icon: string }> = {
   .btn.primary:hover:not(:disabled){filter:brightness(1.12)}
   .btn.warn{flex:1;background:#fff4e0;color:#a5640c;border-color:#f5dcae}
   .btn.warn:hover:not(:disabled){background:#ffecc9}
+  .btn.del{background:#fff;color:#b0284f;border-color:#f3cdd8}
+  .btn.del:hover:not(:disabled){background:#fdecef}
+  .btn.del.solid{height:38px;font-size:13px;background:#b0284f;color:#fff;border-color:#b0284f}
+  .btn.del.solid:hover:not(:disabled){background:#96203f}
+  .d-confirm{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px;flex:1 1 100%;padding:12px 14px;border-radius:14px;background:#fdecef;color:#7d1c38;font-size:13.5px;font-weight:600;animation:rise .3s var(--ease) both}
+  .d-confirm span{flex:1 1 180px}
   .btn.ghost{background:#fff;border-color:var(--line);color:var(--violet);height:38px;font-size:13px}
   .d-ok{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;color:#1f7d7f;padding:10px 14px;border-radius:12px;background:#e3f4f4}
   .d-ok svg{width:17px;height:17px;stroke-width:2.4}
@@ -374,6 +407,174 @@ export const KIND_META: Record<Kind, { label: string; icon: string }> = {
   .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:50;display:flex;align-items:center;gap:10px;padding:12px 18px 12px 14px;border-radius:14px;background:#17111f;color:#fff;font-size:13.5px;font-weight:600;box-shadow:0 18px 40px #17111f4d;animation:toast .3s ease both}
   .toast svg{width:18px;height:18px;padding:3px;border-radius:50%;background:#2a9d9f;stroke-width:2.6}
 
+  /* ================= Mouvement (memes couleurs que le site) ================= */
+  .nf{--ease:cubic-bezier(.2,.8,.2,1);--spring:cubic-bezier(.34,1.56,.64,1)}
+
+  /* Cloche illustree du bandeau */
+  .hero-main{flex:1 1 380px;display:flex;align-items:center;gap:26px;min-width:0}
+  .hero-kpis{flex:0 1 auto}
+  .hk.rate small{display:block}
+  .bell-art{position:relative;width:112px;height:112px;flex-shrink:0;display:grid;place-items:center}
+  .bell-disc{position:relative;z-index:1;width:74px;height:74px;border-radius:24px;display:grid;place-items:center;color:#fff;
+    background:linear-gradient(145deg,#9b5fb0,#5d3380);border:1px solid #ffffff33;box-shadow:0 16px 32px #1b0f2980,0 1px 0 #ffffff40 inset;animation:pop .7s var(--spring) backwards}
+  .bell-disc svg{width:36px;height:36px;overflow:visible}
+  .bell-disc .bb{transform-origin:12px 3px;animation:swing 3.6s ease-in-out .8s infinite}
+  .bell-disc .bc{transform-origin:12px 3px;animation:clap 3.6s ease-in-out .8s infinite}
+  .wave{position:absolute;inset:19px;border-radius:26px;border:1.5px solid #5fd0cd;opacity:0;animation:wave 3.6s ease-out .9s infinite}
+  .wave:nth-child(2){animation-delay:1.3s}
+  .bell-n{position:absolute;z-index:2;top:8px;right:8px;min-width:26px;height:26px;padding:0 7px;border-radius:13px;display:grid;place-items:center;
+    background:#e2557f;color:#fff;font-size:12.5px;font-weight:800;border:3px solid #2b173f;animation:pop .5s var(--spring) .5s backwards}
+  .orb{position:absolute;width:30px;height:30px;border-radius:10px;display:grid;place-items:center;color:#fff;background:#ffffff1c;border:1px solid #ffffff2e;animation:bob 5s ease-in-out infinite}
+  .orb svg{width:15px;height:15px}
+  .orb.o1{left:-4px;top:14px;color:#5fd0cd}
+  .orb.o2{left:4px;bottom:0;animation-delay:-1.7s}
+  .orb.o3{right:-6px;bottom:16px;color:#d9b8e6;animation-delay:-3.2s}
+  .bell-art.quiet .bb,.bell-art.quiet .bc,.bell-art.quiet .wave{animation:none}
+
+  .hero h2,.hero p,.hero .chip{animation:rise .6s var(--ease) backwards}
+  .hero h2{animation-delay:.08s}.hero p{animation-delay:.16s}
+  .chip i{animation:breathe 2.4s ease-in-out infinite}
+  .hk{animation:rise .55s var(--ease) backwards;transition:background .25s,border-color .25s,color .25s,transform .25s var(--ease),box-shadow .25s}
+  .hk:nth-child(1){animation-delay:.14s}.hk:nth-child(2){animation-delay:.2s}.hk:nth-child(3){animation-delay:.26s}.hk:nth-child(4){animation-delay:.32s}
+  .hk:not(.rate):hover{transform:translateY(-4px);box-shadow:0 14px 26px #1b0f2966}
+  .hk:not(.rate):active{transform:scale(.97)}
+  .hk b{font-variant-numeric:tabular-nums}
+  .hk .dot::after{content:'';position:absolute;inset:0;border-radius:50%;background:#e2557f;animation:ping 2s ease-out infinite}
+  .ring .rf{transition:stroke-dasharray 1.1s var(--ease)}
+
+  /* Filtre : la pastille blanche glisse d'un onglet a l'autre */
+  .seg{position:relative;display:inline-grid;grid-template-columns:repeat(3,1fr)}
+  .seg::before{content:'';position:absolute;top:4px;bottom:4px;left:4px;width:calc((100% - 8px)/3);border-radius:9px;background:#fff;box-shadow:0 2px 8px #4a27661f;
+    transform:translateX(calc(var(--at,0)*100%));transition:transform .38s var(--ease)}
+  .seg button{position:relative;justify-content:center;white-space:nowrap}
+  .seg button.on{background:transparent;box-shadow:none}
+  .seg button span{transition:background .25s,color .25s}
+  .ibtn{transition:background .2s,color .2s,border-color .2s,transform .2s var(--ease)}
+  .ibtn:hover:not(:disabled){transform:translateY(-2px)}
+  .ibtn:active:not(:disabled){transform:scale(.92)}
+  .search svg{transition:transform .3s var(--spring),color .2s}
+  .search:focus-within svg{transform:scale(1.15) rotate(-8deg);color:var(--orchid)}
+  .kinds button{transition:background .2s,border-color .2s,color .2s,transform .2s var(--ease)}
+  .kinds button:hover{transform:translateY(-2px)}
+  .kinds button:active{transform:scale(.95)}
+
+  /* Lignes : arrivee en cascade, reaction au survol */
+  .day{animation:rise .4s var(--ease) backwards}
+  .row{overflow:hidden;animation:slide .5s var(--ease) calc(min(var(--i,0),9)*45ms) backwards;transition:background .2s,border-color .2s,transform .3s var(--ease),box-shadow .3s}
+  .row:hover{transform:translateX(5px);background:#fff;border-color:var(--line);box-shadow:0 10px 24px #4a276614}
+  .row:active{transform:translateX(5px) scale(.99)}
+  .row{background-origin:border-box}
+  .row.unread{background-image:linear-gradient(90deg,var(--s),transparent 42%)}
+  .row.unread:not(:hover):not(.sel) .r-ico{background:#fff}
+  .row.unread:hover{background-image:linear-gradient(90deg,var(--s),#fff 60%)}
+  .row.sel,.row.sel:hover{background:#f7f2fb none;border-color:#e6d9f0;transform:none;box-shadow:none}
+  .row.sel::before{left:0;animation:grow .35s var(--ease)}
+  .r-ico{transition:transform .35s var(--spring),background .25s,color .25s}
+  .row:hover .r-ico,.row.sel .r-ico{background:var(--c);color:#fff}
+  .row:hover .r-ico{transform:rotate(-8deg) scale(1.08)}
+  .row.unread .r-ico::before{content:'';position:absolute;top:-1px;right:-1px;width:11px;height:11px;border-radius:50%;background:#e2557f;animation:ping 2.2s ease-out infinite}
+  .row.unread .r-ico::after{animation:pop .4s var(--spring) backwards}
+
+  /* Detail : les blocs se deposent un a un, le parcours se trace */
+  .d-anim>*{animation:rise .5s var(--ease) backwards}
+  .d-anim>*:nth-child(2){animation-delay:.07s}.d-anim>*:nth-child(3),.d-anim>*:nth-child(4){animation-delay:.13s}
+  .d-anim>*:nth-child(n+5){animation-delay:.2s}
+  .d-ico{animation:pop .55s var(--spring) .05s backwards}
+  .steps li:not(:last-child)::after{transform-origin:top;animation:draw .45s ease-out backwards;transition:background .4s}
+  .steps li:nth-child(1)::after{animation-delay:.4s}.steps li:nth-child(2)::after{animation-delay:.75s}
+  .steps i{transition:background .4s,color .4s,box-shadow .4s;animation:pop .45s var(--spring) backwards}
+  .steps li:nth-child(1) i{animation-delay:.25s}.steps li:nth-child(2) i{animation-delay:.6s}.steps li:nth-child(3) i{animation-delay:.95s}
+  .btn{position:relative;overflow:hidden;transition:filter .2s,background .2s,transform .2s var(--ease),box-shadow .2s}
+  .btn:hover:not(:disabled){transform:translateY(-2px)}
+  .btn:active:not(:disabled){transform:scale(.97)}
+  .btn.primary::after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 35%,#ffffff40 50%,transparent 65%);transform:translateX(-110%)}
+  .btn.primary:hover:not(:disabled)::after{transform:translateX(110%);transition:transform .7s ease}
+  .d-ok{animation:pop .45s var(--spring) backwards}
+  .d-ok svg path,.toast svg path,.e-ico svg path{stroke-dasharray:40;animation:trace .6s ease-out .2s backwards}
+
+  .ns-art span{animation:bob 5s ease-in-out infinite}
+  .ns-art span:nth-child(2){animation-delay:-.5s}.ns-art span:nth-child(3){animation-delay:-1s}
+  .no-sel b,.no-sel small{animation:rise .5s var(--ease) backwards}
+  .e-ico{animation:pop .5s var(--spring) backwards}
+  .toast{overflow:hidden;animation:toast .45s var(--spring) both}
+  .toast::after{content:'';position:absolute;left:0;right:0;bottom:0;height:3px;background:linear-gradient(90deg,#9b5fb0,#5fd0cd);transform-origin:left;animation:drain 2.6s linear forwards}
+  button:focus-visible{outline:2px solid #9b5fb0;outline-offset:2px}
+
+  /* ================= Deuxieme couche d'animations ================= */
+  /* Bandeau : lumiere qui suit la souris, etincelles, avion en papier qui rejoint la cloche */
+  .hero::before{content:'';position:absolute;z-index:-1;left:0;top:0;width:420px;height:420px;margin:-210px 0 0 -210px;border-radius:50%;pointer-events:none;
+    background:radial-gradient(circle,#9b5fb066,transparent 65%);transform:translate(var(--mx,70%),var(--my,40%));opacity:0;transition:opacity .5s}
+  .hero.lit::before{opacity:1}
+  .sparks{position:absolute;inset:0;z-index:-1;pointer-events:none}
+  .sparks i{position:absolute;bottom:-8px;left:var(--x);width:var(--w);height:var(--w);border-radius:50%;background:#5fd0cd;opacity:0;animation:float-up var(--d) linear var(--t) infinite}
+  .sparks i:nth-child(even){background:#d9b8e6}
+  .trail{position:absolute;inset:0;z-index:-1;width:100%;height:100%;stroke:none;pointer-events:none}
+  .trail .way{fill:none;stroke:#ffffff;stroke-opacity:.13;stroke-width:1.5;stroke-dasharray:3 9;animation:dash 3s linear infinite}
+  .trail .plane{fill:#5fd0cd;offset-path:path('M1010 24 C 860 190 640 12 420 40 S 190 20 96 92');offset-rotate:auto;animation:fly 9s cubic-bezier(.45,.05,.55,.95) 1.2s infinite backwards}
+  .hero h2{background:linear-gradient(100deg,#fff 40%,#5fd0cd 50%,#d9b8e6 56%,#fff 66%) 100% 0/260% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;
+    animation:rise .6s var(--ease) .08s backwards,gleam 7s ease-in-out 1.4s infinite}
+  .bell-disc{transition:transform .4s var(--spring)}
+  .bell-art:hover .bell-disc{transform:scale(1.1) rotate(-5deg)}
+
+  /* Boite : fil lumineux en haut */
+  .inbox{position:relative}
+  .inbox::before{content:'';position:absolute;z-index:2;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,#4a2766,#9b5fb0,#5fd0cd,#2a9d9f,#9b5fb0,#4a2766) 0 0/200% 100%;animation:shimmer 7s linear infinite}
+  .kinds button{animation:rise .45s var(--ease) backwards}
+  .kinds button:nth-child(2){animation-delay:.06s}.kinds button:nth-child(3){animation-delay:.12s}.kinds button:nth-child(4){animation-delay:.18s}.kinds button:nth-child(5){animation-delay:.24s}.kinds button:nth-child(6){animation-delay:.3s}
+
+  /* Lignes : reflet au survol et geste propre a chaque type */
+  .row::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 38%,#ffffffcc 50%,transparent 62%);transform:translateX(-110%)}
+  .row:hover::after{transform:translateX(110%);transition:transform .8s ease}
+  .row:hover[data-kind=reservation] .r-ico svg{animation:hop .6s ease}
+  .row:hover[data-kind=payment] .r-ico svg{animation:pay .7s ease}
+  .row:hover[data-kind=maintenance] .r-ico svg{animation:turn .8s ease}
+  .row:hover[data-kind=colocation] .r-ico svg{animation:beat .7s ease}
+  .row:hover[data-kind=accommodation] .r-ico svg{animation:hop .6s ease}
+  .row:hover[data-kind=system] .r-ico svg{transform-origin:50% 10%;animation:shake .7s ease}
+  .tag.st-pending i{animation:blink 1.4s ease-in-out infinite}
+  .inbox.all-read .row{animation:slide .5s var(--ease) calc(min(var(--i,0),9)*45ms) backwards,sweep .7s ease calc(min(var(--i,0),9)*70ms)}
+
+  /* Detail : halo de l'icone, fond qui respire, champs en cascade */
+  .d-ico{position:relative}
+  .d-ico::before,.d-ico::after{content:'';position:absolute;inset:0;border-radius:16px;border:2px solid var(--c);opacity:0;animation:wave 2.8s ease-out .6s infinite}
+  .d-ico::after{animation-delay:1.2s}
+  .d-head h3{animation:slide .5s var(--ease) .12s backwards}
+  .d-msg{position:relative;overflow:hidden}
+  .d-msg::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(#9b5fb0,#5fd0cd);transform-origin:top;animation:grow .6s var(--ease) .3s backwards}
+  .meta div{animation:rise .4s var(--ease) backwards;transition:background .25s}
+  .meta div:nth-child(1),.meta div:nth-child(2){animation-delay:.35s}.meta div:nth-child(3),.meta div:nth-child(4){animation-delay:.45s}.meta div:nth-child(n+5){animation-delay:.55s}
+  .meta div:hover{background:#faf7fc}
+
+  /* Confettis quand tout est lu */
+  .party{position:fixed;inset:0;z-index:60;pointer-events:none;overflow:hidden}
+  .party i{position:absolute;left:50%;top:42%;width:9px;height:14px;border-radius:2px;background:var(--k);opacity:0;animation:confetti 1.9s cubic-bezier(.15,.7,.4,1) var(--t) both}
+  .party i:nth-child(3n){width:9px;height:9px;border-radius:50%}
+
+  @keyframes float-up{0%{transform:none;opacity:0}15%{opacity:.75}100%{transform:translate(var(--s),-260px);opacity:0}}
+  @keyframes dash{to{stroke-dashoffset:-24}}
+  @keyframes fly{0%{offset-distance:0%;opacity:0}8%{opacity:.85}52%{opacity:.85}60%,100%{offset-distance:100%;opacity:0}}
+  @keyframes gleam{0%,30%{background-position:100% 0}75%,100%{background-position:0 0}}
+  @keyframes hop{30%{transform:translateY(-5px)}60%{transform:translateY(1px)}}
+  @keyframes pay{35%{transform:translateX(6px)}65%{transform:translateX(-3px)}}
+  @keyframes turn{25%{transform:rotate(-28deg)}55%{transform:rotate(24deg)}80%{transform:rotate(-8deg)}}
+  @keyframes beat{30%{transform:scale(1.25)}55%{transform:scale(.94)}}
+  @keyframes shake{20%{transform:rotate(16deg)}45%{transform:rotate(-13deg)}70%{transform:rotate(7deg)}}
+  @keyframes blink{50%{opacity:.25}}
+  @keyframes sweep{35%{background-color:#e3f4f4;transform:translateX(8px)}}
+  @keyframes confetti{0%{opacity:0;transform:translate(-50%,0) scale(.4)}12%{opacity:1}55%{opacity:1}100%{opacity:0;transform:translate(calc(-50% + var(--x)),var(--y)) rotate(var(--r)) scale(1)}}
+
+  @keyframes pop{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
+  @keyframes slide{from{opacity:0;transform:translateX(-18px)}to{opacity:1;transform:none}}
+  @keyframes grow{from{transform:scaleY(0)}to{transform:none}}
+  @keyframes draw{from{transform:scaleY(0)}to{transform:none}}
+  @keyframes trace{from{stroke-dashoffset:40}to{stroke-dashoffset:0}}
+  @keyframes drain{from{transform:none}to{transform:scaleX(0)}}
+  @keyframes bob{0%,100%{transform:none}50%{transform:translateY(-6px)}}
+  @keyframes breathe{50%{box-shadow:0 0 0 7px #5fd0cd1a}}
+  @keyframes ping{0%{transform:scale(1);opacity:.7}70%,100%{transform:scale(2.6);opacity:0}}
+  @keyframes wave{0%{transform:scale(.95);opacity:.8}45%,100%{transform:scale(1.7);opacity:0}}
+  @keyframes swing{0%,42%,100%{transform:rotate(0)}6%{transform:rotate(15deg)}13%{transform:rotate(-13deg)}20%{transform:rotate(9deg)}27%{transform:rotate(-6deg)}34%{transform:rotate(3deg)}}
+  @keyframes clap{0%,44%,100%{transform:rotate(0)}8%{transform:rotate(-12deg)}15%{transform:rotate(13deg)}22%{transform:rotate(-9deg)}30%{transform:rotate(5deg)}}
   @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
   @keyframes drift{to{transform:translate(50px,30px) scale(1.15)}}
   @keyframes spin{to{transform:rotate(360deg)}}
@@ -387,14 +588,17 @@ export const KIND_META: Record<Kind, { label: string; icon: string }> = {
     .list{max-height:none}
   }
   @media(max-width:600px){
+    .hero-main{gap:18px}.bell-art{width:84px;height:84px}.bell-disc{width:58px;height:58px;border-radius:19px}.bell-disc svg{width:28px;height:28px}
+    .wave{inset:13px;border-radius:21px}.bell-n{top:2px;right:2px}.orb,.trail{display:none}
+    .seg{display:grid}.seg button{gap:5px}
     .hero{padding:22px 20px}.hk{min-width:0;flex:1 1 40%}
     .toolbar{flex-wrap:wrap}.seg{width:100%}.seg button{flex:1;justify-content:center;padding:8px 6px}
     .detail-col{padding:20px}.meta{grid-template-columns:1fr}
   }
-  @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+  @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.sparks,.trail,.party{display:none}.hero h2{color:#fff;background:none}}
   `],
 })
-export class NotificationsComponent implements OnInit {
+export class NotificationsComponent implements OnInit, AfterViewInit, OnDestroy {
   /** Nombre de notifications non lues, pour le badge du menu. */
   @Output() unreadChange = new EventEmitter<number>();
 
@@ -411,16 +615,36 @@ export class NotificationsComponent implements OnInit {
   loading = false;
   error = '';
   openId: number | null = null;
+  /** Notification dont la suppression attend une confirmation. */
+  confirmId: number | null = null;
   busy = new Set<number>();
   busyAll = false;
   toast = '';
+  /** Avancement (0 → 1) du compteur animé des chiffres du bandeau. */
+  private progress = 0;
+  private frame = 0;
+  private epoch = 0;
+  private partyTimer?: ReturnType<typeof setTimeout>;
+  /** Vrai pendant les confettis, juste après « Tout marquer comme lu ». */
+  celebrate = false;
+  readonly sparks = Array.from({ length: 14 }, (_, i) => ({
+    x: `${(i * 37 + 6) % 100}%`, w: `${3 + i % 3}px`, d: `${7 + i % 5}s`, t: `${-(i * 1.3).toFixed(1)}s`, s: `${(i % 2 ? 1 : -1) * (12 + i * 2)}px`,
+  }));
+  readonly confetti = Array.from({ length: 42 }, (_, i) => {
+    const angle = i / 42 * Math.PI * 2, reach = 170 + (i * 53) % 260;
+    return {
+      x: `${Math.round(Math.cos(angle) * reach)}px`, y: `${Math.round(Math.sin(angle) * reach * .7 + 190)}px`, r: `${(i * 97) % 720 - 360}deg`,
+      k: ['#9b5fb0', '#5fd0cd', '#2a9d9f', '#e2557f', '#5d3380', '#d9b8e6'][i % 6], t: `${(i % 5) * 30}ms`,
+    };
+  });
   private toastTimer?: ReturnType<typeof setTimeout>;
 
-  constructor(private api: ApiService, public auth: AuthService) {}
+  constructor(private api: ApiService, public auth: AuthService, private host: ElementRef<HTMLElement>, private zone: NgZone) {}
 
   /** Texte d'accueil selon le rôle : chaque profil reçoit des notifications différentes. */
   get intro(): string {
-    if (this.auth.hasRole('PROPRIETAIRE')) return 'Nouvelles réservations, paiements encaissés, incidents et disponibilité de vos chambres.';
+    if (this.auth.hasRole('ADMIN')) return 'Toutes les notifications envoyées sur la plateforme, pour tous les rôles.';
+    if (this.auth.hasRole('PROPRIETAIRE')) return 'Nouvelles réservations, paiements encaissés, incidents et suivi de vos hébergements.';
     if (this.auth.hasRole('EQUIPE_TECHNIQUE')) return 'Incidents à traiter, interventions qui vous sont attribuées et clôtures enregistrées.';
     return 'Confirmations de réservation, paiements, colocations et suivi de vos signalements.';
   }
@@ -430,6 +654,48 @@ export class NotificationsComponent implements OnInit {
   }
 
   ngOnInit(): void { void this.load(); }
+  ngOnDestroy(): void { cancelAnimationFrame(this.frame); clearTimeout(this.toastTimer); clearTimeout(this.partyTimer); }
+
+  /** Lumière du bandeau : écoutée hors d'Angular pour ne pas recalculer la page à chaque mouvement de souris. */
+  ngAfterViewInit(): void {
+    const hero = this.host.nativeElement.querySelector<HTMLElement>('.hero');
+    if (!hero) return;
+    this.zone.runOutsideAngular(() => {
+      hero.addEventListener('pointermove', e => {
+        const box = hero.getBoundingClientRect();
+        hero.style.setProperty('--mx', `${e.clientX - box.left}px`);
+        hero.style.setProperty('--my', `${e.clientY - box.top}px`);
+        hero.classList.add('lit');
+      });
+      hero.addEventListener('pointerleave', () => hero.classList.remove('lit'));
+    });
+  }
+
+  /** Bouton Actualiser : recharge puis rejoue l'arrivée en cascade. */
+  async refresh(): Promise<void> { await this.load(); if (!this.error) this.epoch++; }
+
+  private party(): void {
+    this.celebrate = true;
+    clearTimeout(this.partyTimer);
+    this.partyTimer = setTimeout(() => this.celebrate = false, 2300);
+  }
+
+  /** Chiffre affiché pendant le comptage au premier chargement. */
+  up(value: number): number { return Math.round(value * this.progress); }
+  get filterIndex(): number { return this.filters.findIndex(f => f.id === this.filter); }
+  get selectedList(): AppNotification[] { return this.selected ? [this.selected] : []; }
+
+  private countUp(): void {
+    if (this.progress) return;
+    if (document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { this.progress = 1; return; }
+    const start = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(Math.max((now - start) / 900, 0), 1);
+      this.progress = 1 - Math.pow(1 - t, 3);
+      if (t < 1) this.frame = requestAnimationFrame(step);
+    };
+    this.frame = requestAnimationFrame(step);
+  }
 
   get unreadCount(): number { return this.items.filter(n => !n.readAt).length; }
   get sentCount(): number { return this.items.filter(n => n.status === 'SENT').length; }
@@ -475,12 +741,14 @@ export class NotificationsComponent implements OnInit {
   relative(iso: string): string { return relativeTime(iso); }
 
   trackById(_: number, n: AppNotification): number { return n.id; }
+  trackGroup = (_: number, g: Group): string => `${this.epoch}-${g.label}`;
   setFilter(f: Filter): void { this.filter = f; }
   resetFilters(): void { this.filter = 'all'; this.kind = ''; this.query = ''; }
 
   /** Ouvre le détail d'une notification et la marque comme lue. */
   toggle(n: AppNotification): void {
     this.openId = n.id;
+    this.confirmId = null;
     if (!n.readAt) void this.markRead(n, true);
   }
 
@@ -491,6 +759,7 @@ export class NotificationsComponent implements OnInit {
       const res = await this.api.get<AppNotification[]>('/api/notifications');
       this.items = Array.isArray(res) ? res : [];
       this.emitUnread();
+      this.countUp();
     } catch {
       this.error = 'Impossible de charger les notifications. Vérifiez la Gateway (9000) et notification-service (8086).';
     } finally { this.loading = false; }
@@ -511,6 +780,8 @@ export class NotificationsComponent implements OnInit {
     const unread = this.items.filter(n => !n.readAt);
     await Promise.all(unread.map(n => this.markRead(n, true)));
     this.busyAll = false;
+    if (this.unreadCount) { this.showToast('Certaines notifications n\u2019ont pas pu être marquées comme lues'); return; }
+    this.party();
     this.showToast(`${unread.length} notification(s) marquée(s) comme lue(s)`);
   }
 
@@ -522,6 +793,19 @@ export class NotificationsComponent implements OnInit {
       this.showToast(updated.status === 'SENT' ? 'Notification renvoyée avec succès' : 'Nouvel échec de l\u2019envoi');
     } catch { this.showToast('Échec de la relance'); }
     finally { this.busy.delete(n.id); }
+  }
+
+  async remove(n: AppNotification): Promise<void> {
+    if (this.busy.has(n.id)) return;
+    this.busy.add(n.id);
+    try {
+      await this.api.delete(`/api/notifications/${n.id}`);
+      this.items = this.items.filter(x => x.id !== n.id);
+      if (this.openId === n.id) this.openId = null;
+      this.emitUnread();
+      this.showToast('Notification supprimée');
+    } catch { this.showToast('Échec : impossible de supprimer'); }
+    finally { this.busy.delete(n.id); this.confirmId = null; }
   }
 
   private replace(updated: AppNotification): void {

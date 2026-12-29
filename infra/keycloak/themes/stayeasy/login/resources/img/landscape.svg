@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b1d57"/>
+      <stop offset=".35" stop-color="#7a3f93"/>
+      <stop offset=".62" stop-color="#d47fa0"/>
+      <stop offset=".82" stop-color="#f6b98f"/>
+      <stop offset="1" stop-color="#ffe0b8"/>
+    </linearGradient>
+    <radialGradient id="sunGlow" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#fff3c9" stop-opacity=".95"/>
+      <stop offset=".45" stop-color="#ffc98f" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#ffb07a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5fc9c7"/>
+      <stop offset="1" stop-color="#1f7d7f"/>
+    </linearGradient>
+    <linearGradient id="hillA" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9b5fb0"/><stop offset="1" stop-color="#6b3a8e"/>
+    </linearGradient>
+    <linearGradient id="hillB" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6b3a8e"/><stop offset="1" stop-color="#4a2766"/>
+    </linearGradient>
+    <linearGradient id="hillC" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a2766"/><stop offset="1" stop-color="#2b1a3a"/>
+    </linearGradient>
+    <g id="olive">
+      <path d="M0 0c-2 18-1 34 3 48" stroke="#2b1a3a" stroke-width="5" fill="none" stroke-linecap="round"/>
+      <ellipse cx="-14" cy="-6" rx="22" ry="14" fill="#3d6e5c"/>
+      <ellipse cx="14" cy="-12" rx="22" ry="15" fill="#4f8a72"/>
+      <ellipse cx="0" cy="-24" rx="20" ry="13" fill="#5f9c80"/>
+    </g>
+    <g id="bird">
+      <path d="M0 0q8-8 16 0q8-8 16 0" stroke="#3b1d57" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+    </g>
+  </defs>
+
+  <!-- Ciel -->
+  <rect width="1600" height="900" fill="url(#sky)"/>
+
+  <!-- Étoiles qui scintillent en haut -->
+  <g fill="#fff">
+    <circle cx="140" cy="70" r="1.6"><animate attributeName="opacity" values=".2;1;.2" dur="4s" repeatCount="indefinite"/></circle>
+    <circle cx="420" cy="40" r="1.2"><animate attributeName="opacity" values="1;.2;1" dur="5s" repeatCount="indefinite"/></circle>
+    <circle cx="760" cy="90" r="1.4"><animate attributeName="opacity" values=".3;1;.3" dur="3.5s" repeatCount="indefinite"/></circle>
+    <circle cx="1080" cy="50" r="1.8"><animate attributeName="opacity" values="1;.3;1" dur="4.5s" repeatCount="indefinite"/></circle>
+    <circle cx="1380" cy="110" r="1.3"><animate attributeName="opacity" values=".2;1;.2" dur="6s" repeatCount="indefinite"/></circle>
+    <circle cx="1520" cy="35" r="1.1"><animate attributeName="opacity" values="1;.2;1" dur="3s" repeatCount="indefinite"/></circle>
+  </g>
+
+  <!-- Soleil couchant qui respire -->
+  <g transform="translate(1160 520)">
+    <circle r="260" fill="url(#sunGlow)">
+      <animate attributeName="r" values="240;275;240" dur="7s" repeatCount="indefinite"/>
+    </circle>
+    <circle r="92" fill="#ffe7b0"/>
+    <circle r="92" fill="#ffd28a" opacity=".6">
+      <animate attributeName="opacity" values=".35;.75;.35" dur="7s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+
+  <!-- Nuages qui dérivent -->
+  <g fill="#fff" opacity=".55">
+    <g>
+      <ellipse cx="260" cy="230" rx="90" ry="20"/><ellipse cx="310" cy="215" rx="55" ry="22"/>
+      <animateTransform attributeName="transform" type="translate" values="0 0;90 0;0 0" dur="60s" repeatCount="indefinite"/>
+    </g>
+    <g>
+      <ellipse cx="900" cy="170" rx="110" ry="18"/><ellipse cx="960" cy="156" rx="60" ry="20"/>
+      <animateTransform attributeName="transform" type="translate" values="0 0;-120 0;0 0" dur="75s" repeatCount="indefinite"/>
+    </g>
+    <g opacity=".7">
+      <ellipse cx="1420" cy="300" rx="80" ry="14"/><ellipse cx="1460" cy="290" rx="44" ry="16"/>
+      <animateTransform attributeName="transform" type="translate" values="0 0;-70 0;0 0" dur="50s" repeatCount="indefinite"/>
+    </g>
+  </g>
+
+  <!-- Oiseaux -->
+  <g>
+    <use href="#bird" x="620" y="250"/>
+    <use href="#bird" x="660" y="230" transform="scale(1)"/>
+    <use href="#bird" x="700" y="262"/>
+    <animateTransform attributeName="transform" type="translate" values="-200 20;1900 -60" dur="38s" repeatCount="indefinite"/>
+  </g>
+
+  <!-- Collines lointaines -->
+  <path d="M0 560 C200 500 360 520 520 545 S860 500 1040 540 S1380 590 1600 530 V900 H0Z" fill="url(#hillA)" opacity=".8"/>
+
+  <!-- Mer -->
+  <rect y="600" width="1600" height="300" fill="url(#sea)"/>
+  <rect x="1000" y="600" width="320" height="300" fill="#ffe7b0" opacity=".18"/>
+  <g stroke="#ffffff" stroke-width="3" stroke-linecap="round" fill="none" opacity=".55">
+    <path d="M80 640q30-10 60 0t60 0">
+      <animateTransform attributeName="transform" type="translate" values="0 0;40 0;0 0" dur="6s" repeatCount="indefinite"/>
+    </path>
+    <path d="M1060 630q30-10 60 0t60 0">
+      <animateTransform attributeName="transform" type="translate" values="0 0;-50 0;0 0" dur="7s" repeatCount="indefinite"/>
+    </path>
+    <path d="M1200 665q30-10 60 0t60 0">
+      <animateTransform attributeName="transform" type="translate" values="0 0;45 0;0 0" dur="5s" repeatCount="indefinite"/>
+    </path>
+    <path d="M480 670q30-10 60 0t60 0">
+      <animateTransform attributeName="transform" type="translate" values="0 0;-35 0;0 0" dur="8s" repeatCount="indefinite"/>
+    </path>
+  </g>
+
+  <!-- Petit voilier -->
+  <g transform="translate(760 612)">
+    <path d="M0 18h70l-10 14H10Z" fill="#2b1a3a"/>
+    <path d="M34 16V-40L64 14Z" fill="#fff"/>
+    <path d="M30 16V-26L8 14Z" fill="#f1e6f6"/>
+    <animateTransform attributeName="transform" type="translate" values="760 612;820 615;760 612" dur="20s" repeatCount="indefinite"/>
+  </g>
+
+  <!-- Colline moyenne avec la maison d'hôtes -->
+  <path d="M0 700 C160 640 330 650 470 680 S760 760 900 740 S1200 690 1600 730 V900 H0Z" fill="url(#hillB)"/>
+
+  <!-- Maison d'hôtes blanche à porte bleue -->
+  <g transform="translate(250 560)">
+    <rect x="0" y="40" width="150" height="100" fill="#fff8f2"/>
+    <rect x="110" y="10" width="70" height="130" fill="#f6ece6"/>
+    <path d="M130 10a15 15 0 0 1 30 0" fill="#f6ece6"/>
+    <rect x="-6" y="34" width="162" height="8" fill="#ead9e9"/>
+    <path d="M55 140v-46a20 20 0 0 1 40 0v46Z" fill="#2a77b8"/>
+    <circle cx="86" cy="118" r="2.4" fill="#ffd28a"/>
+    <path d="M18 92v-20a10 10 0 0 1 20 0v20Z" fill="#2a77b8"/>
+    <path d="M128 70v-18a8 8 0 0 1 16 0v18Z" fill="#2a77b8"/>
+    <rect x="15" y="92" width="26" height="4" fill="#2a77b8"/>
+    <!-- fenêtre éclairée -->
+    <path d="M130 108v-14a8 8 0 0 1 16 0v14Z" fill="#ffd28a">
+      <animate attributeName="opacity" values=".7;1;.7" dur="3s" repeatCount="indefinite"/>
+    </path>
+    <!-- bougainvillier -->
+    <g fill="#d64f8f"><circle cx="4" cy="60" r="7"/><circle cx="-4" cy="72" r="6"/><circle cx="8" cy="78" r="5"/><circle cx="-2" cy="88" r="6"/></g>
+  </g>
+
+  <!-- Oliviers -->
+  <use href="#olive" x="520" y="660"/>
+  <use href="#olive" x="610" y="690" transform="scale(1)"/>
+  <use href="#olive" x="1380" y="680"/>
+  <use href="#olive" x="1480" y="700"/>
+
+  <!-- Premier plan -->
+  <path d="M0 790 C220 740 420 770 620 800 S1040 840 1240 810 S1480 770 1600 790 V900 H0Z" fill="url(#hillC)"/>
+  <g fill="#2b1a3a">
+    <path d="M90 790c4-30 12-50 26-62-8 20-10 40-12 62Z"/>
+    <path d="M1500 800c-4-30-10-46-24-58 8 18 10 36 10 58Z"/>
+  </g>
+</svg>

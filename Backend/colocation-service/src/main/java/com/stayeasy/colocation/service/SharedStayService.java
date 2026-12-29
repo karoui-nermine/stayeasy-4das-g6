@@ -72,7 +72,8 @@ public class SharedStayService {
         return response;
     }
 
-    public void requireColocationUser() { currentUser.requireAnyRole("VOYAGEUR_ETUDIANT", "PROPRIETAIRE"); }
+    /** Consultation : l'administrateur voit les séjours, mais n'en crée pas et n'en rejoint pas. */
+    public void requireColocationUser() { currentUser.requireAnyRole("VOYAGEUR_ETUDIANT", "PROPRIETAIRE", "ADMIN"); }
 
     public SharedStayPageResponse findMine(int page, int size) {
         currentUser.requireAnyRole("VOYAGEUR_ETUDIANT", "PROPRIETAIRE");

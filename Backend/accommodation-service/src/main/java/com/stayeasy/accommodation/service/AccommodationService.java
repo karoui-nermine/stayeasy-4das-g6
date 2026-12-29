@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 @Service
 public class AccommodationService {
@@ -61,10 +62,7 @@ public class AccommodationService {
         Accommodation entity = mapper.toEntity(request);
         entity.setId(null);
         Accommodation saved = repository.save(entity);
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("accommodationId", saved.getId());
-        payload.put("name", saved.getName());
-        eventPublisher.publish("accommodation.created", payload);
+        publishEvent("accommodation.created", saved);
         return mapper.toResponse(saved);
     }
 
@@ -72,16 +70,13 @@ public class AccommodationService {
         Accommodation entity = getEntity(id);
         mapper.updateEntity(entity, request);
         Accommodation saved = repository.save(entity);
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("accommodationId", saved.getId());
-        payload.put("name", saved.getName());
-        eventPublisher.publish("accommodation.updated", payload);
+        publishEvent("accommodation.updated", saved);
         return mapper.toResponse(saved);
     }
 
     @Transactional
     public void delete(Long id) {
-        getEntity(id);
+        Accommodation accommodation = getEntity(id);
         List<Room> rooms = roomRepository.findByAccommodationId(id);
         List<Long> roomIds = rooms.stream().map(Room::getId).toList();
 
@@ -99,6 +94,16 @@ public class AccommodationService {
 
         roomRepository.deleteByAccommodationId(id);
         repository.deleteById(id);
-        eventPublisher.publish("accommodation.deleted", Map.of("accommodationId", id));
+        publishEvent("accommodation.deleted", accommodation);
+    }
+
+    /** ownerId permet à MS6 Notification de savoir quel propriétaire prévenir ; eventId évite les doublons. */
+    private void publishEvent(String routingKey, Accommodation accommodation) {
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("eventId", UUID.randomUUID().toString());
+        payload.put("accommodationId", accommodation.getId());
+        payload.put("name", accommodation.getName());
+        payload.put("ownerId", accommodation.getOwnerId());
+        eventPublisher.publish(routingKey, payload);
     }
 }

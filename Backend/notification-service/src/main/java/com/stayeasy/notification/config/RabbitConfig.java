@@ -56,6 +56,11 @@ public class RabbitConfig {
     }
 
     @Bean
+    public Binding bindingReservationRequested() {
+        return BindingBuilder.bind(queue()).to(exchange()).with("reservation.requested");
+    }
+
+    @Bean
     public Binding binding0() {
         return BindingBuilder.bind(queue()).to(exchange()).with("reservation.confirmed");
     }
@@ -93,6 +98,17 @@ public class RabbitConfig {
     @Bean
     public Binding binding5() {
         return BindingBuilder.bind(queue()).to(exchange()).with("colocation.joined");
+    }
+
+    /** Hébergement ajouté, modifié ou supprimé : le propriétaire est prévenu. */
+    @Bean
+    public Binding bindingAccommodation() {
+        return BindingBuilder.bind(queue()).to(exchange()).with("accommodation.*");
+    }
+
+    @Bean
+    public Binding bindingRoomCreated() {
+        return BindingBuilder.bind(queue()).to(exchange()).with("room.created");
     }
 
     @Bean

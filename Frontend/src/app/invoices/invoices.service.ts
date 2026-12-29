@@ -91,6 +91,10 @@ export class InvoicesService {
   }
   byReservation(id: number): Promise<Invoice> { return this.run(() => this.http.get<Invoice>(`${this.url}/reservation/${id}`)); }
   payOnline(id: number): Promise<OnlinePayment> { return this.run(() => this.http.post<OnlinePayment>(`${this.url}/${id}/pay-online`, {})); }
+  /** Page de démonstration : termine le paiement simulé. */
+  finishDemo(paymentId: string, result: 'paid' | 'canceled'): Promise<Invoice> {
+    return this.run(() => this.http.post<Invoice>(`${this.url}/mollie/demo/${encodeURIComponent(paymentId)}/${result}`, {}));
+  }
   verifyMollie(paymentId: string): Promise<Invoice> {
     return this.run(() => this.http.get<Invoice>(`${this.url}/mollie/verify/${encodeURIComponent(paymentId)}`));
   }

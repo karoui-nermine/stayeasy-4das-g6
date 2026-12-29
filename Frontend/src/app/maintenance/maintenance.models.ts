@@ -35,6 +35,9 @@ export interface MaintenanceForm {
 }
 
 /** Chambre de l'hôtel (GET /api/rooms). */
+/** Hébergement (Accommodation) auquel appartiennent les chambres. */
+export interface Accommodation { id: number; name: string; city?: string; ownerId?: string | null; }
+
 export interface Room {
   id: number;
   number?: string;
@@ -128,10 +131,5 @@ export const PRIORITY_INFO: Record<MaintenancePriority, { label: string; hint: s
   HIGH: { label: 'Haute', hint: 'Urgent : client gêné' },
 };
 
-/** Techniciens proposés (on peut aussi saisir un autre identifiant). */
-export const TECHNICIANS = [
-  { id: 'tech-01', name: 'Sami', job: 'Plombier' },
-  { id: 'tech-02', name: 'Ines', job: 'Électricienne' },
-  { id: 'tech-03', name: 'Yassine', job: 'Frigoriste' },
-  { id: 'tech-04', name: 'Meriem', job: 'Polyvalente' },
-];
+/** Vrai compte « Équipe technique » (user-service) : c'est lui qui reçoit la notification d'affectation. */
+export interface Technician { id: string; name: string; }

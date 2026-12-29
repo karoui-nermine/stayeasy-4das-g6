@@ -7,16 +7,19 @@ import { IconComponent, IconName } from './icon.component';
 import { Dashboard, DeadLetters, Invoice, InvoiceLine, InvoicesService, InvoiceStatus, LineInput, OnlinePayment, Reservation } from './invoices.service';
 import { InvoiceStatsComponent } from './invoice-stats.component';
 import { PromoCodesComponent } from './promo-codes.component';
+import { CountUpDirective } from '../dashboard.component';
 
 interface Column { status: InvoiceStatus; label: string; icon: IconName; total: number; items: Invoice[]; }
 const COLUMNS: { status: InvoiceStatus; label: string; icon: IconName }[] = [
   { status: 'ISSUED', label: 'Émises', icon: 'clock' }, { status: 'PAID', label: 'Payées', icon: 'check' }, { status: 'CANCELLED', label: 'Annulées', icon: 'close' }];
-const COLUMN_SIZE = 5, PAGE_SIZE = 10;
+/** Étape du paysage : une facture posée sur la dune, d'autant plus haute que son montant est grand. */
+interface Stop { invoice: Invoice; x: number; y: number; }
+const COLUMN_SIZE = 5, PAGE_SIZE = 10, TRAIL_SIZE = 7;
 type View = 'home' | 'stats' | 'list' | 'detail' | 'create' | 'reservation' | 'promo' | 'tools';
 const LAST_PAYMENT = 'stayeasy.lastMolliePayment';
 
 @Component({
-  selector: 'app-invoices', standalone: true, imports: [FormsModule, NgTemplateOutlet, IconComponent, InvoiceStatsComponent, PromoCodesComponent],
+  selector: 'app-invoices', standalone: true, imports: [FormsModule, NgTemplateOutlet, IconComponent, InvoiceStatsComponent, PromoCodesComponent, CountUpDirective],
   templateUrl: './invoices.component.html', styleUrls: ['./invoices-shared.css', './invoices.component.css']
 })
 export class InvoicesComponent implements OnInit {
@@ -112,6 +115,55 @@ export class InvoicesComponent implements OnInit {
   private async refresh(): Promise<void> {
     const [invoices, summary] = await Promise.all([this.api.all(), this.api.dashboard('', '').catch(() => null)]);
     this.invoices = invoices.sort((a, b) => b.id - a.id); this.summary = summary; this.loaded = true;
+    this.drawTrail();
+  }
+  // --- Paysage, anneau et trajet ---
+  trail: { stops: Stop[]; line: string; front: string; back: string } | null = null;
+  private drawTrail(): void {
+    const items = [...this.invoices].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(-TRAIL_SIZE);
+    if (!items.length) { this.trail = null; return; }
+    const max = Math.max(...items.map(i => i.totalAmount), 1);
+    const stops = items.map((invoice, n) => ({ invoice, x: items.length === 1 ? 500 : 80 + n * 840 / (items.length - 1), y: 215 - 105 * invoice.totalAmount / max }));
+    const curve = (shift: number, scale: number) => {
+      const points = [{ x: 0, y: 225 }, ...stops, { x: 1000, y: 225 }].map(p => ({ x: p.x, y: 235 - (235 - p.y) * scale - shift }));
+      return points.slice(1).reduce((path, p, n) => {
+        const from = points[n], middle = (from.x + p.x) / 2;
+        return `${path} C${middle} ${from.y} ${middle} ${p.y} ${p.x} ${p.y}`;
+      }, `M0 ${points[0].y}`);
+    };
+    const line = curve(0, 1);
+    this.trail = { stops, line, front: `${line} V300 H0Z`, back: `${curve(38, .55)} V300 H0Z` };
+  }
+  /** Parts de l'anneau, en pourcentage du nombre de factures. */
+  get ring(): { status: InvoiceStatus; size: number; offset: number }[] {
+    const counts = COLUMNS.map(c => ({ status: c.status, count: Number(this.count(c.status)) || 0 })).filter(c => c.count);
+    const total = counts.reduce((sum, c) => sum + c.count, 0), gap = counts.length > 1 ? 3 : 0;
+    let start = 0;
+    return counts.map(c => { const part = c.count / total * 100, offset = -start; start += part; return { status: c.status, size: part - gap, offset }; });
+  }
+  /** Avancement entre la création et l'échéance, de 0 à 100. */
+  progress(i: Invoice): number {
+    if (i.status !== 'ISSUED') return 100;
+    if (!i.dueDate) return 50;
+    const start = Date.parse(i.createdAt), end = Date.parse(i.dueDate);
+    return Math.round(Math.min(96, Math.max(6, (Date.now() - start) / Math.max(1, end - start) * 100)));
+  }
+  remaining(i: Invoice): string {
+    if (i.status === 'PAID') return 'Payée le ' + this.date(i.paidAt);
+    if (i.status === 'CANCELLED') return i.cancelledAt ? 'Annulée le ' + this.date(i.cancelledAt) : 'Annulée';
+    if (!i.dueDate) return 'Sans échéance';
+    const minutes = Math.round((Date.parse(i.dueDate) - Date.now()) / 60000);
+    if (minutes <= 0) return 'Échéance dépassée';
+    const days = Math.floor(minutes / 1440), hours = Math.floor(minutes % 1440 / 60);
+    return days ? `Encore ${days} j ${hours} h pour payer` : hours ? `Encore ${hours} h ${minutes % 60} min pour payer` : `Encore ${minutes} min pour payer`;
+  }
+  /** Étapes affichées en haut du détail. */
+  steps(i: Invoice): { label: string; text: string; icon: IconName; done: boolean }[] {
+    const last = i.status === 'PAID' ? { label: 'Payée', text: this.date(i.paidAt), icon: 'check' as IconName, done: true }
+      : i.status === 'CANCELLED' ? { label: 'Annulée', text: this.date(i.cancelledAt), icon: 'close' as IconName, done: true }
+      : { label: 'Paiement attendu', text: i.dueDate ? 'avant le ' + this.date(i.dueDate) : 'sans échéance', icon: 'card' as IconName, done: false };
+    return [{ label: 'Créée', text: this.date(i.createdAt), icon: 'receipt', done: true },
+      { label: 'Envoyée', text: i.sentAt ? this.date(i.sentAt) : 'pas encore', icon: 'arrow', done: !!i.sentAt }, last];
   }
   load(): Promise<void> { return this.run(() => this.refresh()); }
   /** Factures à payer dont l'échéance est la plus proche. */
@@ -220,11 +272,7 @@ export class InvoicesComponent implements OnInit {
     }));
   }
   payOnline(): Promise<void> {
-    return this.run(async () => {
-      this.payment = await this.api.payOnline(this.invoice!.id);
-      localStorage.setItem(LAST_PAYMENT, this.payment.paymentId);
-      return 'Paiement Mollie créé : ouvre la page de paiement, puis vérifie le paiement.';
-    });
+    return this.goToMollie(this.invoice!);
   }
   /** Bouton « Payer » de la liste : crée le paiement puis ouvre la page Mollie. */
   goToMollie(invoice: Invoice): Promise<void> {
@@ -233,11 +281,17 @@ export class InvoicesComponent implements OnInit {
         const checked = await this.api.verifyMollie(invoice.gatewayPaymentRef);
         if (checked.status !== 'ISSUED') { this.show(checked); return this.paymentMessage(checked); }
       }
-      const payment = await this.api.payOnline(invoice.id);
+      let payment: OnlinePayment;
+      try { payment = await this.api.payOnline(invoice.id); }
+      catch (e) { // déjà payée (409) : on confirme le paiement au lieu d'afficher une erreur
+        const fresh = (e as { status?: number }).status === 409 ? await this.api.get(invoice.id) : null;
+        if (!fresh?.gatewayPaymentRef) throw e;
+        const checked = await this.api.verifyMollie(fresh.gatewayPaymentRef);
+        this.show(checked); return this.paymentMessage(checked);
+      }
       localStorage.setItem(LAST_PAYMENT, payment.paymentId);
-      invoice.gatewayPaymentRef = payment.paymentId; // paiement simulé : la page n'est pas rechargée, un second clic vérifie
-      window.location.assign(payment.checkoutUrl);
-      return 'Ouverture de la page de paiement Mollie…';
+      window.location.assign(payment.checkoutUrl); // page Mollie, ou page de démonstration sans clé Mollie
+      return 'Ouverture de la page de paiement…';
     });
   }
   verify(paymentId: string): Promise<void> {
@@ -248,11 +302,11 @@ export class InvoicesComponent implements OnInit {
     });
   }
   private paymentMessage(invoice: Invoice): string {
-    if (invoice.status === 'PAID') return 'Paiement confirmé par Mollie : facture payée.';
+    if (invoice.status === 'PAID') return 'Paiement confirmé : facture payée.';
     if (invoice.status === 'CANCELLED') return 'Cette facture est annulée : le paiement ne peut plus être pris en compte.';
     const reasons: Record<string, string> = { failed: 'Paiement refusé.', canceled: 'Paiement abandonné.', expired: 'Paiement expiré.' };
     const reason = reasons[invoice.gatewayPaymentStatus ?? ''];
-    return reason ? `${reason} La facture n'est pas payée : tu peux réessayer avec « Payer ».` : "Paiement en cours : Mollie ne l'a pas encore confirmé. Vérifie à nouveau dans un instant.";
+    return reason ? `${reason} La facture n'est pas payée : tu peux réessayer avec « Payer ».` : "Paiement en cours : il n'est pas encore confirmé. Vérifie à nouveau dans un instant.";
   }
 
   // --- Création ---

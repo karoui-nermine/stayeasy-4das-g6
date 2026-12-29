@@ -1,5 +1,7 @@
 # User service roles
 
+Passwords, roles and tokens are managed by Keycloak (see `infra/keycloak/README.md`); start it before signing in.
+
 The public registration endpoint assigns `VOYAGEUR_ETUDIANT` by default. Privileged roles must not be selectable during public registration; an administrator provisions `PROPRIETAIRE` and `EQUIPE_TECHNIQUE` accounts.
 
 ## Application access

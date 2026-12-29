@@ -45,7 +45,7 @@ Lancez `NotificationApplication` (`Backend/notification-service`, port `8086`).
 
 - **Exchange** : `stayeasy.events` (`topic`)
 - **Queue** : `notification.queue`
-- **Routing keys** : `reservation.confirmed`, `reservation.cancelled`, `invoice.paid`, `payment.completed`, `maintenance.completed`, `colocation.joined`, `user.registered`
+- **Routing keys** : `reservation.requested`, `reservation.confirmed`, `reservation.cancelled`, `invoice.paid`, `payment.completed`, `maintenance.completed`, `colocation.joined`, `user.registered`
 - **Déduplication** : contrainte unique `(event_id, recipient_id, channel)`
 - **Reprises bornées** : 3 tentatives (1 s, 2 s), puis le message part dans la file d'erreur `notification.dlq` (exchange `notification.dlx`) au lieu d'être relivré en boucle
 
@@ -57,7 +57,7 @@ Eureka n'affiche **que les services démarrés** qui se sont enregistrés ; il n
 |---|---|---|
 | `NOTIFICATION-SERVICE` | 8086 | ce service |
 | `USER` | 8087 | OpenFeign (`lb://user`) : email et préférences du destinataire |
-| `RESERVATION` | 8082 | RabbitMQ : `reservation.confirmed`, `reservation.cancelled` |
+| `RESERVATION` | 8082 | RabbitMQ : `reservation.requested`, `reservation.confirmed`, `reservation.cancelled` |
 | `FACTURATION` | 8085 | RabbitMQ : `invoice.paid` |
 | `MAINTENANCE` | 8083 | RabbitMQ : `maintenance.completed` |
 | `COLOCATION` | 8084 | RabbitMQ : `colocation.joined` |
@@ -104,6 +104,7 @@ Un événement produit **une notification par destinataire**, avec un message ad
 
 | Événement | Voyageur (`guestId`/`userId`) | Propriétaire (`ownerId`) | Technicien (`technicianId`) |
 |---|---|---|---|
+| `reservation.requested` | Réservation enregistrée | Nouvelle demande de réservation | — |
 | `reservation.confirmed` | Réservation confirmée | Nouvelle réservation | — |
 | `reservation.cancelled` | Réservation annulée | Dates de nouveau disponibles | — |
 | `payment.completed` / `invoice.paid` | Paiement confirmé | Paiement encaissé | — |
@@ -116,3 +117,11 @@ Les appels API via la Gateway exigent un jeton Keycloak valide. `GET /api/notifi
 (`sub` ou `preferred_username`). `PATCH /{id}/read` et `POST /{id}/retry` renvoient **403** sur la notification
 d'un autre utilisateur. Au démarrage, un scénario de démonstration est créé pour `voyageur`, `proprio` et `tech`
 (`notification.demo-data.enabled=false` pour le désactiver).
+
+## Envoi des emails
+
+Par défaut l'envoi est **simulé** (`APP_MAIL_ENABLED=false`) : la notification est enregistrée, aucun email ne part.
+Pour un envoi réel, copier `.env.example` en `.env` à la racine du projet (fichier jamais envoyé sur GitHub), remplir
+`MAIL_USERNAME`, `MAIL_PASSWORD` (mot de passe d'application Google) et `MAIL_FROM`, mettre `APP_MAIL_ENABLED=true`, puis redémarrer.
+`APP_MAIL_TEST_RECIPIENT` redirige tous les emails vers une seule adresse, pratique pour une démonstration.
+Si l'envoi échoue, la notification passe à `FAILED` avec la raison, et peut être relancée.

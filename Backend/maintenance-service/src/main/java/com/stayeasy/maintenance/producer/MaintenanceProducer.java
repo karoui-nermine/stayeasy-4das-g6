@@ -32,17 +32,23 @@ public class MaintenanceProducer {
     }
 
     /** Une nouvelle demande a été enregistrée. */
-    public void publishCreated(Maintenance m) {
-        publish(RabbitMQConfig.ROUTING_KEY_CREATED, m);
+    public void publishCreated(Maintenance m, String ownerId) {
+        publish(RabbitMQConfig.ROUTING_KEY_CREATED, m, ownerId);
+    }
+
+    /** Un technicien vient d'être affecté (Notification le prévient). */
+    public void publishAssigned(Maintenance m, String ownerId) {
+        publish(RabbitMQConfig.ROUTING_KEY_ASSIGNED, m, ownerId);
     }
 
     /** Une intervention vient d'être terminée (Notification prévient l'utilisateur). */
-    public void publishCompleted(Maintenance m) {
-        publish(RabbitMQConfig.ROUTING_KEY_COMPLETED, m);
+    public void publishCompleted(Maintenance m, String ownerId) {
+        publish(RabbitMQConfig.ROUTING_KEY_COMPLETED, m, ownerId);
     }
 
-    private void publish(String routingKey, Maintenance m) {
+    private void publish(String routingKey, Maintenance m, String ownerId) {
         MaintenanceEvent event = MaintenanceEvent.from(m, routingKey);
+        event.setOwnerId(ownerId);
         try {
             rabbitTemplate.convertAndSend(RabbitMQConfig.EXCHANGE, routingKey, event);
             log.info("[RabbitMQ] Evenement publie -> exchange={}, routingKey={}, maintenanceId={}, userId={}",

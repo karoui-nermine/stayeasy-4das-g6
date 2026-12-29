@@ -1,9 +1,5 @@
 <section class="welcome banner" [class.slim]="view!=='home' && view!=='list'">
-  <svg class="art" viewBox="0 0 420 300" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <g transform="rotate(-12 150 150)"><path fill="#ffffff14" d="M70 30h150v230l-19-14-19 14-18-14-19 14-19-14-19 14-18-14-19 14z"/><path d="M95 72h70M95 104h100M95 132h100M95 160h60M160 204h35"/></g>
-    <g transform="rotate(9 290 170)"><path fill="#ffffff1c" d="M220 110h170v110H220z"/><path d="M220 140h170M240 196h40"/><circle cx="355" cy="192" r="13"/><circle cx="338" cy="192" r="13"/></g>
-    <circle cx="300" cy="62" r="30" fill="#ffffff14"/><path d="M287 62l9 9 18-18"/>
-  </svg>
+  <svg class="dunes" viewBox="0 0 1000 120" preserveAspectRatio="none" aria-hidden="true"><path class="d1" d="M-80 80C80 20 220 30 380 70S700 110 860 50s200-10 240 0V130H-80Z"/><path class="d2" d="M-80 100C60 60 260 110 460 85S800 50 1100 100V130H-80Z"/></svg>
   <div class="banner-text">
     @if (view!=='home') { <button type="button" class="banner-back" (click)="goHome()"><app-icon name="back" [size]="16"/>Vue d'ensemble</button> }
     <h2>{{head.title}}</h2><p>{{head.text}}</p>
@@ -16,11 +12,17 @@
     }
   </div>
   @if (view==='home' || view==='list') {
+    <button type="button" class="orbit" (click)="go('stats')" [attr.aria-label]="lastTile.label + ' : ' + lastTile.value + '. Voir les statistiques'">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <circle class="halo" cx="100" cy="100" r="96"/><circle class="base" cx="100" cy="100" r="82"/>
+        @for (part of ring; track part.status) { <circle [class]="'arc ' + part.status" cx="100" cy="100" r="82" pathLength="100" [attr.stroke-dasharray]="part.size + ' 100'" [attr.stroke-dashoffset]="part.offset"/> }
+      </svg>
+      <span><small>{{lastTile.label}}</small><b [class.long]="lastTile.value.length > 8">{{lastTile.value}}</b></span>
+    </button>
     <div class="banner-tiles">
       @for (c of statuses; track c.status) {
-        <button type="button" [class]="'tile ' + c.status" (click)="backToList(c.status)"><i><app-icon [name]="c.icon"/></i><span><b>{{count(c.status)}}</b>{{c.label}}</span></button>
+        <button type="button" [class]="'tile ' + c.status" (click)="backToList(c.status)"><i><app-icon [name]="c.icon"/></i><span>{{c.label}}</span>@if (summary) { <b [appCountUp]="+count(c.status)"></b> } @else { <b>…</b> }</button>
       }
-      <button type="button" class="tile" (click)="go('stats')"><i><app-icon [name]="guest ? 'card' : 'chart'"/></i><span><b [class.long]="guest">{{lastTile.value}}</b>{{lastTile.label}}</span></button>
     </div>
   }
 </section>
@@ -53,6 +55,25 @@
 
   @switch (view) {
     @case ('home') {
+      @if (trail; as t) {
+        <section class="scene" aria-label="Parcours des dernières factures">
+          <header><div><h2>{{guest ? 'Le parcours de tes factures' : 'Le parcours des factures'}}</h2><p>Plus la dune est haute, plus le montant est grand. Touche une étape pour l'ouvrir.</p></div>
+            <ul>@for (c of statuses; track c.status) { <li [class]="c.status">{{c.label}}</li> }</ul></header>
+          <div class="scene-scroll"><div class="land">
+            <span class="sun"></span>
+            <svg viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true">
+              <defs><linearGradient id="dune-front" x1="0" x2="1"><stop offset="0" stop-color="#4a2766"/><stop offset=".55" stop-color="#7a4691"/><stop offset="1" stop-color="#1b6a76"/></linearGradient></defs>
+              <path class="dune-back" [attr.d]="t.back"/><path class="dune-front" fill="url(#dune-front)" [attr.d]="t.front"/><path class="dune-line" [attr.d]="t.line"/>
+            </svg>
+            @for (s of t.stops; track s.invoice.id; let n = $index) {
+              <button type="button" [class]="'stop ' + s.invoice.status" [style.left.%]="s.x / 10" [style.top.%]="s.y / 3" [style.--n]="n" [disabled]="busy" (click)="open(s.invoice.id)"
+                [attr.aria-label]="s.invoice.invoiceNumber + ', ' + money(s.invoice.totalAmount, s.invoice.currency) + ', ' + statusLabel(s.invoice.status)">
+                <span class="flag"><b>{{money(s.invoice.totalAmount, s.invoice.currency)}}</b><small>{{s.invoice.invoiceNumber}}</small></span><i></i>
+              </button>
+            }
+          </div></div>
+        </section>
+      }
       <div class="shortcuts">
         <button type="button" (click)="backToList()"><i><app-icon name="receipt" [size]="22"/></i><b>{{guest ? 'Mes factures' : 'Liste des factures'}}</b><small>Chercher, ouvrir, payer, télécharger</small><app-icon class="go" name="arrow"/></button>
         <button type="button" (click)="go('stats')"><i class="t"><app-icon name="chart" [size]="22"/></i><b>Statistiques</b><small>Montants, évolution et répartition</small><app-icon class="go" name="arrow"/></button>
@@ -65,7 +86,7 @@
       @if (nextDue.length) {
         <h2 class="section-title">{{guest ? 'À payer en premier' : 'Prochaines échéances'}}</h2>
         <div class="cards-grid">@for (i of nextDue; track i.id) { <ng-container [ngTemplateOutlet]="card" [ngTemplateOutletContext]="{ $implicit: i }"/> }</div>
-      } @else if (loaded) { <div class="empty">{{guest && !invoices.length ? "Tu n'as aucune facture ici. Une facture apparaît quand ta réservation est facturée." : 'Aucune facture à payer.'}}</div> }
+      } @else if (loaded) { <div class="empty calm"><span class="calm-sun" aria-hidden="true"></span>{{guest && !invoices.length ? "Tu n'as aucune facture ici. Une facture apparaît quand ta réservation est facturée." : 'Aucune facture à payer.'}}</div> }
     }
 
     @case ('list') {
@@ -122,9 +143,12 @@
     @case ('promo') { <app-promo-codes></app-promo-codes> }
 
     @case ('detail') { @if (invoice; as i) {
-      <div class="card sheet">
-      <div class="row between"><h3>{{i.invoiceNumber}} <span [class]="'tag ' + i.status">{{statusLabel(i.status)}}</span></h3>
+      <div [class]="'card sheet ' + i.status">
+      <div class="sheet-head">
+        <div><small>Total de la facture</small><p class="grand">{{money(i.totalAmount, i.currency)}}</p>@if (i.status!=='PAID') { <span [class]="'tag ' + i.status">{{statusLabel(i.status)}}</span> }</div>
+        @if (i.status==='PAID') { <span class="stamp">Payée</span> }
         <button class="btn" [disabled]="busy" (click)="open(i.id)">Actualiser</button></div>
+      <ol class="journey">@for (s of steps(i); track s.label; let n = $index) { <li [class.done]="s.done" [style.--n]="n"><i><app-icon [name]="s.icon" [size]="17"/></i><span><b>{{s.label}}</b><small>{{s.text}}</small></span></li> }</ol>
       @if (i.refundRequired) { <p class="error msg">Remboursement à faire : la réservation a été annulée après le paiement.</p> }
       <dl>
         <div><dt>Client</dt><dd>{{i.customerName}}</dd></div><div><dt>E-mail</dt><dd>{{i.customerEmail || 'Aucun : aucun e-mail ne sera envoyé'}}</dd></div>
@@ -262,14 +286,15 @@
 
 <ng-template #card let-i>
   <article [class]="'invoice ' + i.status">
-    <div class="invoice-top"><i><app-icon name="receipt"/></i><b>{{i.invoiceNumber}}</b><span [class]="'tag ' + i.status">{{statusLabel(i.status)}}</span></div>
-    <h3>{{i.customerName}}</h3>
+    <div class="invoice-top"><b>{{i.invoiceNumber}}</b><span [class]="'tag ' + i.status">{{statusLabel(i.status)}}</span></div>
     <p class="amount">{{money(i.totalAmount, i.currency)}}</p>
-    <p class="meta">
+    <h3>{{i.customerName}}</h3>
+    <div class="route" [style.--p.%]="progress(i)" aria-hidden="true"><span class="from"></span><span class="way"><i></i></span><span class="to"><app-icon [name]="i.status==='PAID' ? 'check' : i.status==='CANCELLED' ? 'close' : 'card'" [size]="13"/></span></div>
+    <p class="when">{{remaining(i)}}</p>
+    @if (i.reservationId || i.promoCode) { <p class="meta">
       @if (i.reservationId) { <span><app-icon name="calendar" [size]="15"/>Réservation {{i.reservationId}}</span> }
       @if (i.promoCode) { <span><app-icon name="ticket" [size]="15"/>{{i.promoCode}}</span> }
-      <span><app-icon name="clock" [size]="15"/>{{i.status==='PAID' ? 'Payée le ' + date(i.paidAt) : i.status==='CANCELLED' ? 'Annulée le ' + date(i.cancelledAt) : 'À payer avant le ' + date(i.dueDate)}}</span>
-    </p>
+    </p> }
     <div class="invoice-actions">
       @if (i.status==='ISSUED') { <button type="button" class="primary" [disabled]="busy" (click)="goToMollie(i)"><app-icon name="card" [size]="16"/>Payer</button> }
       <button type="button" class="btn" [disabled]="busy" (click)="open(i.id)">Ouvrir<app-icon name="arrow" [size]="15"/></button>

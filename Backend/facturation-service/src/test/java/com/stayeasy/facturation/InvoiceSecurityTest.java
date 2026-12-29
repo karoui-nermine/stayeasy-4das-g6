@@ -1,6 +1,9 @@
 package com.stayeasy.facturation;
 
-import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import com.stayeasy.facturation.config.SecurityConfig;
 import com.stayeasy.facturation.controller.InvoiceController;
 import com.stayeasy.facturation.controller.PromoCodeController;
@@ -28,9 +31,12 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
-import org.springframework.test.context.TestPropertySource;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.autoconfigure.security.oauth2.resource.servlet.OAuth2ResourceServerAutoConfiguration;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -54,12 +60,41 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Accès aux factures avec de vrais jetons signés : voyageurs A et B, propriétaire, technicien, jeton absent ou faux. */
 @SpringJUnitWebConfig(InvoiceSecurityTest.Config.class)
-@TestPropertySource(properties = "facturation.security.jwt-secret=" + InvoiceSecurityTest.KEY)
 class InvoiceSecurityTest {
 
-    private static final String ISSUER = "stayeasy-user-service";
-    static final String KEY = "cle-de-test-du-service-user-0123456789";
-    private static final String OTHER_KEY = "une-autre-cle-de-test-tout-aussi-longue";
+    private static final String ISSUER = "http://keycloak.test/realms/stayeasy";
+    private static final RSAKey KEY = newKey();
+    private static final RSAKey OTHER_KEY = newKey();
+
+    private static RSAKey newKey() {
+        try {
+            return new RSAKeyGenerator(2048).keyID("cle").generate();
+        } catch (com.nimbusds.jose.JOSEException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Petit serveur qui publie la clé publique, comme l'adresse « certs » de Keycloak. */
+    @DynamicPropertySource
+    static void keycloak(DynamicPropertyRegistry registry) throws java.io.IOException {
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        byte[] keys = new JWKSet(KEY.toPublicJWK()).toString().getBytes();
+        server.createContext("/certs", exchange -> {
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, keys.length);
+            try (var out = exchange.getResponseBody()) { out.write(keys); }
+        });
+        server.setExecutor(java.util.concurrent.Executors.newSingleThreadExecutor(task -> {
+            Thread thread = new Thread(task);
+            thread.setDaemon(true);
+            return thread;
+        }));
+        server.start();
+        String jwt = "spring.security.oauth2.resourceserver.jwt.";
+        registry.add(jwt + "issuer-uri", () -> ISSUER);
+        registry.add(jwt + "jwk-set-uri", () -> "http://127.0.0.1:" + server.getAddress().getPort() + "/certs");
+        registry.add(jwt + "audiences", () -> "stayeasy-api");
+    }
 
     @Autowired WebApplicationContext context;
     @Autowired InvoiceRepository repository;
@@ -177,17 +212,17 @@ class InvoiceSecurityTest {
     private static String guest(String id) { return token(KEY, ISSUER, id, "VOYAGEUR_ETUDIANT", true, 300); }
     private static String owner() { return token(KEY, ISSUER, "O", "PROPRIETAIRE", true, 300); }
 
-    private static String token(String key, String issuer, String id, String role, boolean verified, int seconds) {
+    private static String token(RSAKey key, String issuer, String id, String role, boolean verified, int seconds) {
         return token(key, issuer, "stayeasy-api", id, role, verified, seconds);
     }
 
-    /** Même forme de jeton que le service User (HS256). */
-    private static String token(String key, String issuer, String audience, String id, String role, boolean verified, int seconds) {
+    /** Même forme de jeton que Keycloak (RS256, rôles du client apiGateway). */
+    private static String token(RSAKey key, String issuer, String audience, String id, String role, boolean verified, int seconds) {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder().issuer(issuer).audience(List.of(audience)).subject(id).issuedAt(now.minusSeconds(600)).expiresAt(now.plusSeconds(seconds))
-                .claim("realm_access", Map.of("roles", List.of(role))).claim("email", id.toLowerCase() + "@test.tn").claim("email_verified", verified).build();
-        return new NimbusJwtEncoder(new ImmutableSecret<>(key.getBytes())).encode(
-                JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
+                .claim("resource_access", Map.of("apiGateway", Map.of("roles", List.of(role)))).claim("email", id.toLowerCase() + "@test.tn").claim("email_verified", verified).build();
+        return new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(key))).encode(
+                JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.RS256).build(), claims)).getTokenValue();
     }
 
     private static Invoice invoice(Long id, String user, String email) {
@@ -205,6 +240,7 @@ class InvoiceSecurityTest {
 
     @Configuration
     @EnableWebMvc
+    @ImportAutoConfiguration(OAuth2ResourceServerAutoConfiguration.class)
     @Import({SecurityConfig.class, JwtIdentityProvider.class, InvoiceController.class, PromoCodeController.class, PromoCodeService.class, GlobalExceptionHandler.class, InvoiceDashboardService.class, InvoicePdfService.class})
     static class Config {
         @Bean InvoiceRepository repository() { return mock(InvoiceRepository.class); }

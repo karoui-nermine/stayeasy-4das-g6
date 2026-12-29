@@ -1,0 +1,474 @@
+{
+  "info": {
+    "name": "StayEasy – MS6 Notification",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Ordre : lancer d'abord « 0. Jeton … » (enregistre le jeton tout seul), puis les autres requêtes du même dossier. Comptes de test locaux du realm stayeasy (infra/keycloak/stayeasy-realm.json)."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "gateway",
+      "value": "http://localhost:9000"
+    },
+    {
+      "key": "keycloak",
+      "value": "http://localhost:8180"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "notifId",
+      "value": "1"
+    },
+    {
+      "key": "client_secret",
+      "value": "stayeasy-gateway-local-secret-change-me"
+    },
+    {
+      "key": "voyageurId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Voyageur",
+      "item": [
+        {
+          "name": "0. Jeton voyageur",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('Jeton reçu', () => pm.expect(j.access_token).to.be.a('string'));",
+                  "pm.collectionVariables.set('token', j.access_token);",
+                  "console.log('Connecté en tant que voyageur');",
+                  "pm.collectionVariables.set('voyageurId', JSON.parse(atob(j.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "apiGateway"
+                },
+                {
+                  "key": "username",
+                  "value": "voyageur"
+                },
+                {
+                  "key": "password",
+                  "value": "voyageur"
+                },
+                {
+                  "key": "client_secret",
+                  "value": "{{client_secret}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": "{{keycloak}}/realms/stayeasy/protocol/openid-connect/token"
+          }
+        },
+        {
+          "name": "1. Mes notifications",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/notifications"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+                  "const list = pm.response.json();",
+                  "if (Array.isArray(list) && list.length) pm.collectionVariables.set('notifId', list[0].id);",
+                  "console.log(list.map(n => n.recipientRole + ' | ' + n.title));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Marquer la 1re comme lue",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": "{{gateway}}/api/notifications/{{notifId}}/read"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Supprimer la notification",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{gateway}}/api/notifications/{{notifId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut 204 (supprimée)', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Propriétaire",
+      "item": [
+        {
+          "name": "0. Jeton proprio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('Jeton reçu', () => pm.expect(j.access_token).to.be.a('string'));",
+                  "pm.collectionVariables.set('token', j.access_token);",
+                  "console.log('Connecté en tant que proprio');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "apiGateway"
+                },
+                {
+                  "key": "username",
+                  "value": "proprio"
+                },
+                {
+                  "key": "password",
+                  "value": "proprio"
+                },
+                {
+                  "key": "client_secret",
+                  "value": "{{client_secret}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": "{{keycloak}}/realms/stayeasy/protocol/openid-connect/token"
+          }
+        },
+        {
+          "name": "1. Mes notifications",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/notifications"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+                  "const list = pm.response.json();",
+                  "if (Array.isArray(list) && list.length) pm.collectionVariables.set('notifId', list[0].id);",
+                  "console.log(list.map(n => n.recipientRole + ' | ' + n.title));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Équipe technique",
+      "item": [
+        {
+          "name": "0. Jeton tech",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('Jeton reçu', () => pm.expect(j.access_token).to.be.a('string'));",
+                  "pm.collectionVariables.set('token', j.access_token);",
+                  "console.log('Connecté en tant que tech');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "apiGateway"
+                },
+                {
+                  "key": "username",
+                  "value": "tech"
+                },
+                {
+                  "key": "password",
+                  "value": "tech"
+                },
+                {
+                  "key": "client_secret",
+                  "value": "{{client_secret}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": "{{keycloak}}/realms/stayeasy/protocol/openid-connect/token"
+          }
+        },
+        {
+          "name": "1. Mes notifications",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/notifications"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+                  "const list = pm.response.json();",
+                  "if (Array.isArray(list) && list.length) pm.collectionVariables.set('notifId', list[0].id);",
+                  "console.log(list.map(n => n.recipientRole + ' | ' + n.title));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Administrateur",
+      "item": [
+        {
+          "name": "0. Jeton admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const j = pm.response.json();",
+                  "pm.test('Jeton reçu', () => pm.expect(j.access_token).to.be.a('string'));",
+                  "pm.collectionVariables.set('token', j.access_token);",
+                  "console.log('Connecté en tant que tech');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "apiGateway"
+                },
+                {
+                  "key": "username",
+                  "value": "administrateur"
+                },
+                {
+                  "key": "password",
+                  "value": "administrateur"
+                },
+                {
+                  "key": "client_secret",
+                  "value": "{{client_secret}}",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": "{{keycloak}}/realms/stayeasy/protocol/openid-connect/token"
+          }
+        },
+        {
+          "name": "1. Toutes les notifications",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/notifications"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+                  "const list = pm.response.json();",
+                  "if (Array.isArray(list) && list.length) pm.collectionVariables.set('notifId', list[0].id);",
+                  "console.log(list.map(n => n.recipientRole + ' | ' + n.title));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Envoyer une notification (admin seulement)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway}}/api/notifications/send",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recipientId\": \"{{voyageurId}}\",\n  \"type\": \"SYSTEM\",\n  \"title\": \"Test Postman\",\n  \"message\": \"Ma première notification envoyée depuis Postman\",\n  \"channel\": \"IN_APP\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Créée', () => pm.expect(pm.response.code).to.be.oneOf([200,201]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Autres microservices",
+      "item": [
+        {
+          "name": "Hébergements",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/accommodations"
+          }
+        },
+        {
+          "name": "Réservations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/reservations"
+          }
+        },
+        {
+          "name": "Factures",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/invoices"
+          }
+        },
+        {
+          "name": "Maintenances",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/maintenances"
+          }
+        },
+        {
+          "name": "Colocations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/v1/shared-stays"
+          }
+        }
+      ]
+    }
+  ]
+}

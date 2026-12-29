@@ -1,0 +1,160 @@
+<div class="colo-wrap">
+  <section class="medina" *ngIf="!selected" aria-label="Présentation de la colocation">
+    <div class="medina-copy">
+      <h2>Allumez une fenêtre, rejoignez le groupe</h2>
+      <p *ngIf="places.total; else noPlaces">{{places.taken}} {{places.taken>1?'voyageurs ont déjà trouvé leur place':'voyageur a déjà trouvé sa place'}}. Il en reste {{places.total-places.taken}} dans les séjours ouverts.</p>
+      <ng-template #noPlaces><p>Aucun séjour ouvert pour l’instant. Créez le premier et invitez votre groupe.</p></ng-template>
+      <button class="hero-create" type="button" *ngIf="canCreate" (click)="openStay()"><app-icon name="plus"/>Créer un séjour</button>
+      <span class="key" *ngIf="places.taken"><i></i>Fenêtres allumées : part des places prises</span>
+    </div>
+    <svg viewBox="0 0 720 330" aria-hidden="true">
+      <circle *ngFor="let s of stars; let i=index" class="star" [attr.cx]="s[0]" [attr.cy]="s[1]" r="1.5" [style.animation-delay.ms]="i*430"/>
+      <path class="moon" fill="#f6e9d2" d="M640 34a26 26 0 1 0 22 40a22 22 0 0 1-22-40z"/>
+      <g *ngFor="let h of houses; let i=index" class="house" [style.animation-delay.ms]="i*70">
+        <path *ngIf="h.dome" [attr.fill]="h.color" [attr.d]="'M'+(h.x+h.w/2-32)+' '+(330-h.h)+'a32 32 0 0 1 64 0zM'+(h.x+h.w/2-1.500)+' '+(284-h.h)+'h3v18h-3z'"/>
+        <path [attr.fill]="h.color" [attr.d]="'M'+h.x+' 330V'+(330-h.h)+'h'+h.w+'V330z'"/>
+      </g>
+      <path *ngFor="let w of windows; let i=index" class="window" [class.lit]="isLit(i)" [style.animation-delay.ms]="900+(i*17%39)*45" [attr.d]="'M'+w[0]+' '+(w[1]+24)+'v-16a8 8 0 0 1 16 0v16z'"/>
+      <path fill="#1b6a7680" d="M0 312c130-34 260-6 390-14s220-30 330-6v38H0z"/>
+    </svg>
+  </section>
+  <div class="notice notice-error" *ngIf="error" role="alert">{{error}}</div>
+      <div class="notice notice-ok" *ngIf="success" role="status">{{success}}</div>
+
+  <section class="card stay-browser" *ngIf="!selected">
+    <div class="card-head"><div><h2>{{listTitle}}</h2><p class="sub">{{listDescription}}</p></div>
+      <button type="button" class="btn" (click)="refreshAll()"><app-icon name="refresh" [size]="16"/>Actualiser</button></div>
+    <nav class="colo-tabs list-tabs" aria-label="Séjours"><button type="button" [class.active]="listMode==='discover'" (click)="switchList('discover')">Découvrir <span>{{stays.length}}</span></button>
+      <button type="button" [class.active]="listMode==='mine'" (click)="switchList('mine')">Mes séjours <span>{{myStays.length}}</span></button>
+      <button type="button" [class.active]="listMode==='participating'" (click)="switchList('participating')">Je participe <span>{{participatingStays.length}}</span></button></nav>
+    <div class="filters" *ngIf="listMode==='discover'"><input class="search-input" [(ngModel)]="search" placeholder="Rechercher un séjour…" aria-label="Rechercher un séjour"><select [(ngModel)]="kind" (change)="load()" aria-label="Filtrer par type"><option value="">Tous les types</option><option *ngFor="let k of kinds" [value]="k">{{experienceLabel(k)}}</option></select><label class="date-filter"><span>Du</span><input type="date" aria-label="À partir du" [(ngModel)]="dateFrom" (change)="load()"></label>
+      <label class="date-filter"><span>Au</span><input type="date" aria-label="Jusqu'au" [(ngModel)]="dateTo" (change)="load()"></label></div>
+    <div class="stay-grid" *ngIf="visibleStays.length; else emptyStays">
+      <article class="stay-card" *ngFor="let s of visibleStays; trackBy:byId" tabindex="0" [attr.aria-label]="'Voir le séjour '+s.title" (click)="select(s)" (keydown.enter)="$event.target===$event.currentTarget && select(s)">
+        <div class="arch"><img [src]="stayPhoto(s,400)" alt="" loading="lazy" (error)="hideImage($event)"><span>{{nights(s)}} nuit{{nights(s)>1?'s':''}}</span></div>
+        <div class="stay-copy">
+          <div class="stay-card-head"><span class="stay-type">{{experienceLabel(s.experienceType)}}</span><span class="badge" [class.closed]="s.status!=='OPEN'">{{statusLabel(s.status)}}</span></div>
+          <h3>{{s.title}}</h3>
+          <p class="where"><span><app-icon name="calendar" [size]="16"/>{{s.startDate | date:'d MMM'}} – {{s.endDate | date:'d MMM y'}}</span><span *ngIf="stayCity(s) as city"><app-icon name="pin" [size]="16"/>{{city}}</span></p>
+          <p class="about">{{s.description || 'Un séjour à organiser et partager avec la communauté.'}}</p>
+          <div class="places"><i *ngFor="let on of seats(s); let i=index" [class.on]="on" [style.animation-delay.ms]="i*70"></i><span>{{s.currentParticipants || 0}} / {{s.maxParticipants}} voyageurs</span></div>
+          <div class="stay-actions"><button class="btn btn-primary btn-sm" type="button" (click)="$event.stopPropagation();select(s)">Voir le séjour →</button>
+      <button class="btn btn-teal-outline btn-sm" type="button" *ngIf="listMode==='discover' && isTraveler && s.creatorId!==auth.userId && s.status==='OPEN' && !myJoinRequestIds[s.id] && !myMemberStayIds[s.id]" (click)="$event.stopPropagation();join(s)">Demander à rejoindre</button>
+      <button class="btn btn-sm" type="button" *ngIf="myJoinRequestIds[s.id]" (click)="$event.stopPropagation();cancelJoinRequest(s)">Annuler ma demande</button>
+      <button class="btn btn-sm" type="button" *ngIf="s.creatorId===auth.userId" (click)="$event.stopPropagation();openStay(s)">Modifier</button>
+      <button class="btn btn-sm" type="button" *ngIf="s.creatorId===auth.userId" (click)="$event.stopPropagation();manageRequests(s)">Demandes</button></div>
+        </div>
+      </article>
+    </div>
+    <ng-template #emptyStays><div class="empty"><svg viewBox="0 0 120 84" aria-hidden="true"><path fill="#e3d6ec" d="M14 84V36h34v48zM44 84V24h36v60zM76 84V44h30v40zM46 24a16 16 0 0 1 32 0z"/><path fill="#fff" d="M25 62v-9a6 6 0 0 1 12 0v9zM85 68v-9a6 6 0 0 1 12 0v9z"/><path fill="#e9a23f" d="M55 56v-11a7 7 0 0 1 14 0v11z"/></svg><b>{{emptyTitle}}</b><span>{{emptyDescription}}</span><button class="btn btn-teal-outline btn-sm" type="button" *ngIf="listMode!=='discover'" (click)="switchList('discover')">Explorer les séjours</button></div></ng-template>
+  </section>
+
+  <app-stay-stats *ngIf="!selected" [data]="stats" heading="Statistiques de la colocation" caption="Séjours ouverts, séjours que vous organisez et séjours auxquels vous participez."
+    monthsTitle="Départs par mois" partsTitle="Séjours par statut" rankTitle="Types de séjour" emptyText="Les graphiques apparaîtront avec le premier séjour."></app-stay-stats>
+
+  <section class="detail-page" *ngIf="selected">
+    <button type="button" class="back-link" (click)="backToList()"><app-icon name="back"/>Retour aux séjours</button>
+    <article class="detail-hero">
+      <div>
+        <div class="detail-title-row"><span class="stay-type">{{experienceLabel(selected.experienceType)}}</span><span class="badge" [class.closed]="selected.status!=='OPEN'">{{statusLabel(selected.status)}}</span></div>
+        <h2>{{selected.title}}</h2><p>{{selected.description || 'Un séjour partagé à construire ensemble.'}}</p>
+        <div class="detail-meta"><span><app-icon name="pin"/>{{detailAccommodation?.name || 'Hébergement '+selected.accommodationId}}{{detailAccommodation?.city?', '+detailAccommodation.city:''}}</span><span><app-icon name="calendar"/>{{selected.startDate | date:'d MMMM'}} – {{selected.endDate | date:'d MMMM y'}}</span><span><app-icon name="users"/>{{selected.currentParticipants || 0}} / {{selected.maxParticipants}} voyageurs</span></div>
+        <div class="detail-actions"><button class="btn btn-primary" type="button" *ngIf="isOwner && selected.status!=='CANCELLED'" (click)="openStay(selected)">Modifier le séjour</button>
+      <button class="btn btn-teal-outline" type="button" *ngIf="isOwner" (click)="manageRequests(selected)">Demandes de participation <span *ngIf="pendingRequestsCount">({{pendingRequestsCount}})</span></button>
+      <button class="btn btn-teal-outline" type="button" *ngIf="isTraveler && !isOwner && !isMember && selected.status==='OPEN' && !myJoinRequestIds[selected.id]" (click)="join(selected)">Demander à rejoindre</button>
+      <button class="btn" type="button" *ngIf="myJoinRequestIds[selected.id]" (click)="cancelJoinRequest(selected)">Annuler ma demande</button>
+      <button class="btn btn-danger" type="button" *ngIf="isMember && !isOwner" (click)="leaveStay()">Quitter le séjour</button>
+      <button class="btn" type="button" *ngIf="isOwner && ['OPEN','FULL'].includes(selected.status)" (click)="status('CLOSED')">Clôturer</button>
+      <button class="btn btn-danger" type="button" *ngIf="isOwner && ['OPEN','FULL','CLOSED'].includes(selected.status)" (click)="status('CANCELLED')">Annuler le séjour</button></div>
+      </div>
+      <div class="arch"><img [src]="stayPhoto(selected,600)" alt="" (error)="hideImage($event)"><span>{{nights(selected)}} nuit{{nights(selected)>1?'s':''}}</span></div>
+    </article>
+    <nav class="colo-tabs detail-tabs" aria-label="Espace du séjour"><button type="button" [class.active]="tab==='stays'" (click)="switchTab('stays')">Aperçu</button>
+      <button type="button" [class.active]="tab==='activities'" (click)="switchTab('activities')">Activités <span>{{activities.length}}</span></button>
+      <button type="button" [class.active]="tab==='votes'" (click)="switchTab('votes')">Votes <span>{{votes.length}}</span></button>
+      <button type="button" [class.active]="tab==='feedback'" (click)="switchTab('feedback')">Avis <span>{{feedback.length}}</span></button></nav>
+    <section class="card detail-panel" *ngIf="tab==='stays'">
+      <div class="section-toolbar"><div><h3>Le groupe</h3><p class="sub">{{isMember || isOwner?'Une fenêtre par place : allumée quand un voyageur est accepté.':'Rejoignez le séjour pour voir qui compose le groupe.'}}</p></div>
+      <button class="btn btn-teal-outline btn-sm" type="button" *ngIf="isOwner" (click)="manageRequests(selected)">Gérer les demandes</button></div>
+      <div class="member-row">
+        <div class="member" *ngFor="let m of members; let i=index" [style.animation-delay.ms]="i*70"><i aria-hidden="true">{{initials(m.displayName || m.userId)}}</i><b>{{m.displayName || m.userId || 'Voyageur '+(i+1)}}</b><small>{{m.role==='ORGANIZER'?'Organisateur':'Participant'}}</small></div>
+        <div class="member free" *ngFor="let n of freeSeats"><i aria-hidden="true"><app-icon name="plus"/></i><small>Place libre</small></div>
+      </div>
+      <div class="matching-box" *ngIf="isTraveler && !isMember && !isOwner"><div class="match-intro"><b>Votre compatibilité avec ce séjour</b><small>Le score utilise les critères renseignés : préférences et budget par personne.</small></div>
+      <div class="preference-chips"><button type="button" *ngFor="let k of kinds" [class.selected]="matchPrefs.includes(k)" (click)="togglePreference(k)">{{experienceLabel(k)}}</button></div>
+      <label class="budget-input"><span>Budget maximal / nuit</span><span class="budget-field"><input type="number" min="0" [(ngModel)]="budgetMax" placeholder="Ex. 200"><i>TND</i></span></label>
+      <button class="btn btn-primary btn-sm" type="button" (click)="calculateMatch()">Calculer mon score</button>
+      <div class="match-result" *ngIf="matchResult"><b>{{matchResult.score}} % de compatibilité</b><span>{{matchResult.reasons?.join(' · ')}}</span></div></div>
+      <div class="detail-shortcuts"><button type="button" (click)="switchTab('activities')"><app-icon name="calendar" [size]="22"/><b>Préparer les activités</b><small>Un programme commun pour ce groupe</small></button>
+      <button type="button" (click)="switchTab('votes')"><app-icon name="columns" [size]="22"/><b>Décider ensemble</b><small>Créer un vote pour ce séjour</small></button>
+      <button type="button" (click)="switchTab('feedback')"><app-icon name="star" [size]="22"/><b>Lire les avis</b><small>Les retours des voyageurs</small></button></div>
+    </section>
+    <section class="card detail-panel" *ngIf="tab==='activities'"><div class="section-toolbar"><div><h3>Programme du groupe</h3><p class="sub">{{selected.title}} · les inscriptions sont réservées aux membres acceptés.</p></div>
+      <button class="btn btn-teal" type="button" *ngIf="isOwner && ['OPEN','FULL'].includes(selected.status)" (click)="openActivity()">＋ Ajouter une activité</button></div>
+      <div class="member-gate" *ngIf="!isMember && !isOwner">Les activités du groupe sont visibles par ses membres acceptés.</div>
+      <article class="row-card" *ngFor="let a of activities"><span class="date-tile"><b>{{a.activityDate | date:'d'}}</b>{{a.activityDate | date:'MMM'}}</span><div class="row-copy"><b>{{a.title}}</b><small>{{a.activityDate | date:'EEE d MMM, HH:mm'}} · {{a.location}}</small></div>
+      <button class="btn btn-teal-outline btn-sm" type="button" *ngIf="isTraveler && isMember && !isActivityParticipant(a)" (click)="joinActivity(a)">Participer</button>
+      <button class="btn btn-sm" type="button" *ngIf="isTraveler && isActivityParticipant(a)" (click)="leaveActivity(a)">Se désinscrire</button>
+      <button class="btn btn-sm" type="button" *ngIf="isMember || isOwner" (click)="toggleParticipants(a)">Participants</button>
+      <button class="btn btn-sm" type="button" *ngIf="isOwner" (click)="openActivity(a)">Modifier</button>
+      <button class="btn btn-danger btn-sm" type="button" *ngIf="isOwner" (click)="deleteActivity(a)">Supprimer</button>
+      <div class="participant-list" *ngIf="a.showParticipants"><span *ngFor="let p of a.participants; let i=index">{{displayUserName(p.userId) || p.username || 'Voyageur '+(i+1)}}</span></div></article>
+      <div class="empty" *ngIf="(isMember || isOwner) && !activities.length">Aucune activité programmée. L’organisateur peut en ajouter une.</div></section>
+    <section class="card detail-panel" *ngIf="tab==='votes'"><div class="section-toolbar"><div><h3>Décisions du groupe</h3><p class="sub">{{selected.title}} · chaque participant accepté dispose d’un vote.</p></div>
+      <button class="btn btn-teal" type="button" *ngIf="isOwner && ['OPEN','FULL'].includes(selected.status)" (click)="openVote()">＋ Nouveau vote</button></div>
+      <div class="member-gate" *ngIf="!isMember && !isOwner">Les votes du groupe sont visibles par ses membres acceptés.</div>
+      <article class="vote-card" *ngFor="let v of votes"><div class="card-head"><div><h3>{{v.title}}</h3><p class="sub">Échéance : {{v.deadline | date:'d MMM yyyy'}}</p></div>
+      <span class="badge">{{statusLabel(v.status)}}</span></div>
+      <div class="vote-options"><button class="btn" type="button" *ngFor="let option of v.options" [class.chosen]="myVoteChoices[v.id]===option || v.choice===option" [disabled]="v.status!=='OPEN' || !isTraveler || !isMember" (click)="cast(v,option)">{{option}}<span *ngIf="myVoteChoices[v.id]===option || v.choice===option"> · Votre choix</span></button></div>
+      <div class="vote-actions"><button class="btn btn-teal-outline btn-sm" type="button" (click)="results(v)">Voir les résultats</button>
+      <button class="btn btn-sm" type="button" *ngIf="isOwner" (click)="openVote(v)">Modifier</button>
+      <button class="btn btn-sm" type="button" *ngIf="isOwner && v.status==='OPEN'" (click)="closeVote(v)">Clôturer</button>
+      <button class="btn btn-danger btn-sm" type="button" *ngIf="isOwner" (click)="deleteVote(v)">Annuler le vote</button></div>
+      <div class="vote-results" *ngIf="v.result"><div class="vote-results-head"><b>Résultats</b><span>{{v.result.totalBallots}} participant(s)</span></div>
+      <div class="vote-result-row" *ngFor="let option of v.options"><div><span>{{option}}</span><b>{{voteCount(v,option)}} vote(s) · {{votePercentage(v,option)}} %</b></div>
+      <div class="vote-result-track"><span [style.width.%]="votePercentage(v,option)"></span></div></div></div></article>
+      <div class="empty" *ngIf="(isMember || isOwner) && !votes.length">Aucun vote pour ce séjour.</div></section>
+    <section class="card detail-panel" *ngIf="tab==='feedback'"><div class="section-toolbar"><div><h3>Avis des voyageurs</h3><p class="sub">{{selected.title}}</p></div></div>
+      <div class="feedback-entry feedback-composer" *ngIf="isMember && selected.status==='COMPLETED'"><label>Votre note<select [(ngModel)]="rating" name="rating"><option *ngFor="let n of [5,4,3,2,1]" [ngValue]="n">{{n}} / 5 étoiles</option></select></label>
+      <label class="comment-field">Votre avis<textarea [(ngModel)]="comment" name="comment" placeholder="Partagez votre expérience…"></textarea></label>
+      <button class="btn btn-primary" type="button" (click)="sendFeedback()">{{editingFeedback?'Enregistrer':'Publier mon avis'}}</button></div>
+      <p class="member-gate" *ngIf="isMember && selected.status!=='COMPLETED'">Vous pourrez publier un avis une fois le séjour terminé.</p>
+      <article class="review-card" *ngFor="let f of feedback"><span class="stars">{{'★'.repeat(f.rating || 0)}}{{'☆'.repeat(5-(f.rating || 0))}}</span><p>{{f.comment}}</p>
+      <small>{{displayUserName(f.userId) || f.username || 'Voyageur'}} · {{f.createdAt | date:'d MMM yyyy'}}</small>
+      <div class="review-actions" *ngIf="f.userId===auth.userId"><button class="btn btn-sm" type="button" (click)="editFeedback(f)">Modifier</button>
+      <button class="btn btn-danger btn-sm" type="button" (click)="deleteFeedback(f)">Supprimer</button></div></article>
+      <div class="empty" *ngIf="(isMember || isOwner) && !feedback.length">Aucun avis publié pour le moment.</div></section>
+  </section>
+
+  <div class="modal-backdrop" *ngIf="modal" (click)="closeModal()" role="presentation"><section class="modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()"><div class="card-head"><div><h2>{{modal==='stay'?(editingStay?'Modifier le séjour':'Nouveau séjour'):modal==='activity'?(editingActivity?'Modifier l’activité':'Nouvelle activité'):modal==='vote'?(editingVote?'Modifier le vote':'Nouveau vote'):'Demandes de participation'}}</h2><p class="sub" *ngIf="(modal==='activity' || modal==='vote') && selected">{{selected.title}} · séjour sélectionné</p></div>
+      <button class="btn btn-ghost btn-sm" type="button" (click)="closeModal()" aria-label="Fermer"><app-icon name="close"/></button></div>
+    <form *ngIf="modal==='stay'" (ngSubmit)="createStay()" class="form-grid stay-form"><label class="field full">Hébergement<select required [(ngModel)]="stayForm.accommodationId" name="accommodationId" [disabled]="accommodationsLoading"><option [ngValue]="null" disabled>{{accommodationsLoading?'Chargement des hébergements…':availableAccommodations.length?'Choisissez un hébergement':'Aucun hébergement actif disponible'}}</option><option *ngFor="let a of availableAccommodations" [ngValue]="a.id">{{a.name}} · {{a.city}} · {{a.pricePerNight | currency:'TND':'symbol':'1.0-0'}} / nuit · {{a.maxCapacity}} places</option></select></label>
+      <div class="form-hint full" *ngIf="!accommodationsLoading&&!accommodationError&&!availableAccommodations.length">Aucun hébergement actif n’est publié pour le moment. Un propriétaire doit d’abord publier un hébergement.</div>
+      <div class="form-hint full" *ngIf="accommodationError">{{accommodationError}} <button type="button" class="link-button" (click)="loadAccommodations()">Réessayer</button></div>
+      <label class="field">Titre du séjour<input required maxlength="120" [(ngModel)]="stayForm.title" name="title" placeholder="Ex. Week-end en bord de mer"></label>
+      <label class="field">Type de séjour<select [(ngModel)]="stayForm.experienceType" name="experienceType"><option *ngFor="let k of kinds" [value]="k">{{experienceLabel(k)}}</option></select></label>
+      <label class="field">Date de début<input type="date" required [(ngModel)]="stayForm.startDate" name="startDate"></label>
+      <label class="field">Date de fin<input type="date" required [(ngModel)]="stayForm.endDate" name="endDate"></label>
+      <label class="field">Capacité du groupe<input type="number" min="1" [max]="selectedAccommodation?.maxCapacity || null" required [(ngModel)]="stayForm.maxParticipants" name="maxParticipants"><small>L’organisateur est inclus dans le nombre.</small></label>
+      <label class="field full">À propos du séjour<textarea maxlength="1000" [(ngModel)]="stayForm.description" name="description" placeholder="Présentez le séjour et les activités prévues…"></textarea></label>
+      <div class="form-actions full"><button type="submit" class="btn btn-primary" [disabled]="saving || !stayForm.accommodationId">{{saving?'Enregistrement…':(editingStay?'Enregistrer les modifications':'Créer le séjour')}}</button>
+      <button type="button" class="btn btn-ghost" (click)="closeModal()">Annuler</button></div></form>
+    <form *ngIf="modal==='activity'" (ngSubmit)="createActivity()" class="form-grid activity-form"><div class="activity-stay-summary full" *ngIf="selected"><app-icon name="calendar"/><div><b>{{selected.title}}</b><small>{{selected.startDate | date:'d MMM yyyy'}} – {{selected.endDate | date:'d MMM yyyy'}}</small></div></div>
+      <label class="field full"><span>Nom de l’activité</span><input required maxlength="120" [(ngModel)]="activityForm.title" name="activityTitle" placeholder="Ex. Visite de la médina"></label>
+      <label class="field"><span>Date et heure</span><input type="datetime-local" required [(ngModel)]="activityForm.activityDate" name="activityDate"></label>
+      <label class="field"><span>Lieu</span><input maxlength="160" [(ngModel)]="activityForm.location" name="activityLocation" placeholder="Ex. Sidi Bou Saïd"></label>
+      <div class="form-actions full"><button class="btn btn-primary" [disabled]="saving || !selected">{{saving?'Enregistrement…':(editingActivity?'Enregistrer les modifications':'Ajouter l’activité')}}</button>
+      <button type="button" class="btn btn-ghost" (click)="closeModal()">Annuler</button></div></form>
+    <form *ngIf="modal==='vote'" (ngSubmit)="createVote()" class="form-grid vote-form"><div class="activity-stay-summary full" *ngIf="selected"><app-icon name="columns"/><div><b>{{selected.title}}</b><small>Vote destiné aux membres acceptés de ce séjour.</small></div></div>
+      <label class="field full"><span>Question</span><input required maxlength="200" [(ngModel)]="voteForm.title" name="voteTitle" placeholder="Ex. Quelle activité choisir ?"></label>
+      <label class="field"><span>Date limite</span><input type="date" required [(ngModel)]="voteForm.deadline" name="voteDeadline"></label>
+      <label class="field full"><span>Options (une par ligne)</span><textarea required [(ngModel)]="voteForm.optionsText" name="voteOptions" placeholder="Visite guidée&#10;Journée plage"></textarea></label>
+      <div class="form-actions full"><button class="btn btn-primary" [disabled]="saving || !selected">{{editingVote?'Enregistrer les modifications':'Créer le vote'}}</button>
+      <button type="button" class="btn btn-ghost" (click)="closeModal()">Annuler</button></div></form>
+    <div class="request-list" *ngIf="modal==='requests'"><article *ngFor="let r of requests"><span><b>{{r.displayName || r.userId}}</b><small *ngIf="r.displayName && r.userId">{{r.userId}} · </small>
+      <small>Demande envoyée le {{r.requestedAt | date:'d MMM yyyy à HH:mm'}}</small></span><button class="btn btn-teal-outline btn-sm" type="button" (click)="decide(r,'APPROVE')">Accepter</button>
+      <button class="btn btn-danger btn-sm" type="button" (click)="decide(r,'REJECT')">Refuser</button></article>
+      <div class="empty" *ngIf="!requests.length">Aucune demande en attente.</div></div>
+  </section></div>
+  <div class="preview-banner" *ngIf="previewMode"><b>Aperçu local</b><span>Démo interactive · les changements ne sont pas enregistrés</span><a href="/">Connexion réelle →</a></div>
+</div>

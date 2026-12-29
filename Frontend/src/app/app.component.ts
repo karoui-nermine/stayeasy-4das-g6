@@ -11,6 +11,7 @@ import { ReservationsComponent } from './reservation/reservations.component';
 import { AccommodationsComponent } from './accommodations.component';
 import { RoomsComponent } from './rooms.component';
 import { InvoicesComponent } from './invoices.component';
+import { DemoCheckoutComponent } from './invoices/demo-checkout.component';
 import { WheelGameComponent } from './wheel-game.component';
 import { AppSection, canAccessSection } from './role-access';
 import { MaintenanceComponent } from './maintenance/maintenance.component';
@@ -18,14 +19,15 @@ import { ColocationComponent } from './colocation.component';
 
 type Section = AppSection;
 @Component({
-  selector: 'app-root', standalone: true, imports: [CommonModule, FormsModule, NotificationsComponent, DashboardComponent, LandingComponent, AuthDialogComponent, ReservationsComponent, AccommodationsComponent, RoomsComponent, InvoicesComponent, WheelGameComponent, MaintenanceComponent, ColocationComponent],
+  selector: 'app-root', standalone: true, imports: [CommonModule, FormsModule, DemoCheckoutComponent, NotificationsComponent, DashboardComponent, LandingComponent, AuthDialogComponent, ReservationsComponent, AccommodationsComponent, RoomsComponent, InvoicesComponent, WheelGameComponent, MaintenanceComponent, ColocationComponent],
   template: `
   <app-landing *ngIf="ready && !auth.authenticated"
     (loginRequested)="showAuth('login')" (registerRequested)="showAuth('register')"></app-landing>
-  <app-auth-dialog *ngIf="authOpen && (!auth.authenticated || auth.localPreviewMode)" [mode]="authMode"
-    (modeChange)="authMode = $event" (close)="authOpen = false"
+  <app-auth-dialog *ngIf="authOpen && (!auth.authenticated || auth.localPreviewMode)" [mode]="authMode" [error]="auth.keycloakError"
+    (modeChange)="authMode = $event" (close)="authOpen = false; auth.keycloakError = ''"
     (signedIn)="onAuthenticated()"></app-auth-dialog>
-  <div class="layout" *ngIf="ready && auth.authenticated; else loadingOrNothing">
+  <app-demo-checkout *ngIf="demoPayment && ready && auth.authenticated"></app-demo-checkout>
+  <div class="layout" *ngIf="ready && auth.authenticated && !demoPayment; else loadingOrNothing">
     <aside class="sidebar">
       <div class="brand-row"><div class="brand" role="img" aria-label="Logo StayEasy"></div>StayEasy</div>
       <p class="muted">Espace personnel</p>
@@ -35,9 +37,9 @@ type Section = AppSection;
       </button>
       <div class="user">
         <span class="avatar">{{(auth.username || '?').charAt(0)}}</span>
-        <span><b>{{auth.username}}</b><small>{{auth.roleLabel}}</small></span>
+        <span class="user-id"><b [title]="auth.username">{{auth.username}}</b><small>{{auth.roleLabel}}</small></span>
         <button class="logout" (click)="auth.logout()" title="Déconnexion" aria-label="Déconnexion">
-          <svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/></svg>
+          <svg viewBox="0 0 24 24"><path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3M16 17l5-5-5-5M21 12H9"/></svg>
         </button>
       </div>
     </aside>
@@ -51,7 +53,7 @@ type Section = AppSection;
             <kbd>Ctrl K</kbd>
           </form>
           <div class="notif-wrap">
-            <button class="top-btn" [class.on]="notifOpen" (click)="toggleNotif()" title="Notifications" aria-label="Notifications" [attr.aria-expanded]="notifOpen">
+            <button class="top-btn bell-btn" [class.on]="notifOpen" [class.ringing]="unread && !notifOpen" (click)="toggleNotif()" title="Notifications" aria-label="Notifications" [attr.aria-expanded]="notifOpen">
               <svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8Zm4.3 12a2 2 0 0 0 3.4 0"/></svg><i *ngIf="unread"></i>
             </button>
             <div class="notif-pop" *ngIf="notifOpen" role="dialog" aria-label="Notifications">
@@ -60,7 +62,7 @@ type Section = AppSection;
                 <button class="np-x" (click)="notifOpen=false" aria-label="Fermer">×</button>
               </div>
               <div class="np-list" *ngIf="notifState==='ok' && notifs.length; else npEmpty">
-                <button *ngFor="let n of notifs" class="np-item" [attr.data-kind]="kind(n)" [class.unread]="!n.readAt" (click)="openNotif(n)">
+                <button *ngFor="let n of notifs; index as i" class="np-item" [style.--i]="i" [attr.data-kind]="kind(n)" [class.unread]="!n.readAt" (click)="openNotif(n)">
                   <span class="np-ico"><svg viewBox="0 0 24 24"><path [attr.d]="kindMeta[kind(n)].icon"/></svg></span>
                   <span class="np-body">
                     <span class="np-row"><b>{{n.title}}</b><time>{{relative(n.createdAt)}}</time></span>
@@ -69,7 +71,8 @@ type Section = AppSection;
                 </button>
               </div>
               <ng-template #npEmpty>
-                <div class="np-empty">{{notifState==='loading' ? 'Chargement…' : notifState==='down' ? 'Service Notification indisponible' : 'Aucune notification'}}</div>
+                <div class="np-skel" *ngIf="notifState==='loading'" role="status" aria-label="Chargement"><p *ngFor="let s of [1,2,3]"><i></i><span><b></b><em></em></span></p></div>
+                <div class="np-empty" *ngIf="notifState!=='loading'"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8Zm4.3 12a2 2 0 0 0 3.4 0"/></svg>{{notifState==='down' ? 'Service Notification indisponible' : 'Aucune notification'}}</div>
               </ng-template>
               <button class="np-all" (click)="notifOpen=false; open('notifications')">Voir toutes les notifications →</button>
             </div>
@@ -110,7 +113,9 @@ export class AppComponent {
   kindMeta = KIND_META;
   authOpen = false;
   authMode: AuthMode = 'login';
-  unread = 0; ready = false; section: Section = 'dashboard'; rows: any[] = []; error = '';
+  unread = 0; ready = false; section: Section = window.location.pathname === '/payment-return' ? 'factures' : 'dashboard'; rows: any[] = []; error = '';
+  /** Page de paiement simulée, affichée seule comme le ferait un prestataire de paiement. */
+  readonly demoPayment = window.location.pathname === '/paiement-demo';
   requiresLogin = false; dataRefreshKey = 0; searchQuery = '';
   menu: {id: Section; label: string; icon: string}[] = [
     {id:'dashboard',label:'Tableau de bord',icon:'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z'},
@@ -123,6 +128,7 @@ export class AppComponent {
     {id:'colocation',label:'Colocation',icon:'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7 0a2.5 2.5 0 1 0 0-5M3 20a6 6 0 0 1 12 0M16 14a5 5 0 0 1 5 6'},
     {id:'maintenance',label:'Maintenance',icon:'M14.7 6.3a4 4 0 0 0-5.4 5.1L4 16.7V20h3.3l5.3-5.3a4 4 0 0 0 5.1-5.4l-2.4 2.4-2.4-.6-.6-2.4 2.4-2.4Z'}
   ];
+  private unreadTimer = 0;
   constructor(public auth: AuthService, private api: ApiService, private host: ElementRef<HTMLElement>) {}
   showAuth(mode: AuthMode): void { this.authMode = mode; this.authOpen = true; this.requiresLogin = false; }
   onAuthenticated(): void {
@@ -146,6 +152,14 @@ export class AppComponent {
       this.unread = sorted.filter(n => !n.readAt).length;
       this.notifState = 'ok';
     } catch { this.notifState = 'down'; }
+  }
+  /** Met à jour le compteur de la cloche sans recharger la page (nouvelle réservation, paiement...). */
+  private async refreshUnread(): Promise<void> {
+    if (!this.auth.authenticated || this.notifOpen || document.hidden) return;
+    try {
+      const list = await this.api.get<AppNotification[]>('/api/notifications');
+      this.unread = (list ?? []).filter(n => !n.readAt).length;
+    } catch { /* service indisponible : on garde le dernier compteur */ }
   }
   async openNotif(n: AppNotification): Promise<void> {
     if (!n.readAt) {
@@ -176,8 +190,10 @@ export class AppComponent {
     if (!this.searchQuery.trim()) return;
     this.open('hebergements');
   }
+  ngOnDestroy(): void { window.clearInterval(this.unreadTimer); }
   async ngOnInit(): Promise<void> {
-    try { await this.auth.init(); this.ready = true; if (this.auth.authenticated) await this.load(); }
+    this.unreadTimer = window.setInterval(() => void this.refreshUnread(), 15000);
+    try { await this.auth.init(); this.ready = true; if (this.auth.keycloakError) this.showAuth('login'); if (this.auth.authenticated) await this.load(); }
     catch (e) { this.error = 'Connexion impossible. Vérifiez que l’API Gateway et le service User sont démarrés.'; this.ready = true; }
   }
   get visibleMenu() { return this.menu.filter(item => this.canAccess(item.id)); }
