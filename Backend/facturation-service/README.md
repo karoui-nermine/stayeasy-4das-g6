@@ -1,11 +1,73 @@
 # StayEasy — Microservice `facturation-service`
 
+## Démarrage rapide pour un collègue
+
+### 1. Récupérer la branche
+
+`facturation` contient déjà `main`, `molka`, `isra-khlifi`, `colocation` et `reservation` (versions du 25/12/2026) :
+
+```powershell
+git status                      # enregistrer d'abord son travail (git add, git commit)
+git fetch origin
+git merge origin/facturation
+```
+
+- La branche `molka` du 28/12/2026 contient déjà `facturation` ; elle y ajoute la connexion par Keycloak, décrite dans ses propres guides (`infra/keycloak/README.md`).
+- Utiliser `git fetch` avant : sans lui, Git fusionne une ancienne version de la branche.
+- La branche `accomodation` n'est pas incluse et donne des conflits. Son code du service Hébergement est déjà présent, dans la version complétée par la branche `reservation`.
+- En cas de conflit sur `Backend/facturation-service` ou `Frontend/src/app/invoices`, garder la version de `facturation` :
+  ```powershell
+  git checkout origin/facturation -- Backend/facturation-service Frontend/src/app/invoices
+  ```
+  Pour les autres fichiers en conflit, décider avec la personne qui les a écrits.
+
+### 2. Configurer (facultatif)
+
+Sans fichier `.env`, le projet démarre avec un paiement simulé et aucun e-mail. Pour changer un réglage : `Copy-Item .env.example .env`, puis remplir `.env`. Ne jamais l'enregistrer dans Git. La clé Mollie de test et le mot de passe d'application Gmail sont personnels : chacun crée les siens.
+
+### 3. Lancer
+
+```powershell
+docker compose up -d --build
+docker compose ps -a
+```
+
+- Site : http://localhost:3000. Créer deux comptes avec « Créer un compte » : un propriétaire et un voyageur.
+- Santé du service : http://localhost:8085/actuator/health doit afficher `UP`.
+- Le propriétaire crée un hébergement et une chambre, le voyageur réserve : la facture apparaît dans **Factures**.
+
+### 4. Remettre à zéro la facturation
+
+À faire seulement si une ancienne version du service a déjà tourné sur ce PC. **Les factures locales sont effacées.**
+
+```powershell
+docker compose stop facturation-service
+docker compose exec postgres psql -U stayeasy -d postgres -c "DROP DATABASE IF EXISTS facturation_db WITH (FORCE)"
+docker compose exec postgres psql -U stayeasy -d postgres -c "CREATE DATABASE facturation_db"
+docker compose exec rabbitmq rabbitmqctl delete_queue facturation.queue
+docker compose up -d facturation-service
+```
+
+### 5. Problèmes connus
+
+| Message | Cause | Solution |
+|---|---|---|
+| `dependency failed to start: container …rabbitmq… exited (1)` | RabbitMQ s'arrête parfois à son premier démarrage (`.erlang.cookie: eacces`) | relancer `docker compose up -d` |
+| `PRECONDITION_FAILED - inequivalent arg 'x-dead-letter-exchange'` | `facturation.queue` a été créée par l'ancienne version | supprimer la file (étape 4) |
+| Erreur SQL au démarrage de facturation | tables d'une ancienne version | recréer la base (étape 4) |
+| `503` par la Gateway juste après un démarrage | le service n'est pas encore connu d'Eureka | attendre une minute |
+| `401` | jeton absent, ou `JWT_SECRET` différent entre User, Gateway et Facturation | se reconnecter ; laisser `JWT_SECRET` vide dans `.env` |
+| Facture annulée toute seule | `PAYMENT_DELAY` dépassé (15 minutes par défaut) | augmenter `PAYMENT_DELAY` dans `.env` |
+| `mvn test` se connecte à RabbitMQ | `InvoiceIntegrationTest` utilise `localhost:5672` | `mvn test "-Dtest=!InvoiceIntegrationTest"` |
+
+---
+
 ## 1. Rôle du microservice
 
 `facturation-service` gère la facturation des séjours et réservations sur la plateforme **StayEasy** :
 - Création, consultation, modification et suppression manuelles de factures (`invoice`) et de lignes de facture (`invoice_line`).
 - Calcul automatique du montant total (`total_amount`) égal à la somme des totaux de lignes (`line_total = quantity * unit_price`).
-- Garantie d'unicité : **une seule facture par réservation** (`reservation_id` unique) et numéro de facture unique généré automatiquement (`FAC-YYYY-...`).
+- Garantie d'unicité : **une seule facture par réservation** (`reservation_id` unique) et numéro de facture unique généré automatiquement (`INV-ANNEE-0001`).
 - Gestion contrôlée du cycle de vie des factures : `ISSUED` → `PAID` ou `ISSUED` → `CANCELLED` (avec `payment_ref` lors du paiement).
 - Intégration synchrone via **OpenFeign + Eureka** (`ReservationClient`) pour générer une facture depuis une réservation.
 - Intégration asynchrone via **RabbitMQ** (`reservation.confirmed` → création sans doublon → publication `invoice.created`).
@@ -17,16 +79,17 @@
 | Composant | Rôle | Nom Eureka | Port |
 |---|---|---|---|
 | **Eureka Server** | Registre de services | — | `8761` |
-| **API Gateway** | Point d'entrée HTTP (`/api/invoices/**` → `lb://facturation-service`) | `API-GATEWAY` | `9000` |
-| **facturation-service** | Microservice Facturation (PostgreSQL `facturation_db`) | `FACTURATION-SERVICE` | `8085` |
-| **reservation-stub** | Stub simulé de Reservation (réservations fictives en mémoire) | `RESERVATION-SERVICE` | `8082` |
+| **API Gateway** | Point d'entrée HTTP (`/api/invoices/**` → `lb://facturation`) | `API-GATEWAY` | `9000` |
+| **facturation-service** | Microservice Facturation (PostgreSQL `facturation_db`) | `FACTURATION` | `8085` |
+| **reservation-service** | Réservations (appel OpenFeign et événements) | `RESERVATION` | `8082` |
+| **user-service** | Comptes, connexion et jetons | `USER` | `8087` |
 | **PostgreSQL** | Base de données `facturation_db` | — | `5432` |
 | **RabbitMQ** | Broker AMQP (`5672`) & interface Web (`15672`, `guest`/`guest`) | — | `5672` / `15672` |
 
 URLs utiles :
 - Gateway : `http://localhost:9000/api/invoices`
 - Swagger UI (`facturation-service`) : `http://localhost:8085/swagger-ui/index.html`
-- Swagger UI (`reservation-stub`) : `http://localhost:8082/swagger-ui/index.html`
+- Swagger UI (`reservation-service`) : `http://localhost:8082/swagger-ui/index.html`
 - Eureka Dashboard : `http://localhost:8761`
 - RabbitMQ Management : `http://localhost:15672`
 
@@ -78,7 +141,7 @@ erDiagram
 ## 4. Ordre de lancement
 
 ### Option A — Lancement via Docker Compose (recommandé)
-Depuis le dossier `stayeasy/` (avec le profil `stub` pour lancer `reservation-stub` sur `8082` à la place du service Reservation complet) :
+Depuis la racine du dépôt, pour la facturation seule (le projet complet : `docker compose up -d --build`) :
 
 ```powershell
 # 1. Démarrer l'infrastructure de données (PostgreSQL et RabbitMQ)
@@ -87,40 +150,42 @@ docker compose up -d postgres rabbitmq
 # 2. Démarrer Eureka
 docker compose up -d --build eureka
 
-# 3. Démarrer la Gateway (9000), reservation-stub (8082) et facturation-service (8085)
-docker compose --profile stub up -d --build api-gateway reservation-stub facturation-service
+# 3. Démarrer User (8087), la Gateway (9000), Hébergement (8088), Reservation (8082) et Facturation (8085)
+docker compose up -d --build user-service api-gateway accommodation-service reservation-service facturation-service
 ```
 
 ### Option B — Lancement en local (Maven, Java 17)
 1. **Infrastructure** : démarrer PostgreSQL (`5432`, base `facturation_db`, user/pass `stayeasy`) et RabbitMQ (`5672` / `15672`).
 2. **Eureka Server** (`8761`) :
    ```powershell
-   cd stayeasy/infra/eureka-server
+   cd infra/eureka-server
    mvn spring-boot:run
    ```
 3. **API Gateway** (`9000`) :
    ```powershell
-   cd stayeasy/infra/api-gateway
+   cd infra/api-gateway
    mvn spring-boot:run
    ```
-4. **Reservation Stub** (`8082`) :
+4. **Reservation** (`8082`) :
    ```powershell
-   cd stayeasy/backend/reservation-stub
+   cd Backend/reservation-service
    mvn spring-boot:run
    ```
 5. **Facturation Service** (`8085`) :
    ```powershell
-   cd stayeasy/backend/facturation-service
+   cd Backend/facturation-service
    mvn spring-boot:run
    ```
 
-Vérifier ensuite dans Eureka (`http://localhost:8761`) que `API-GATEWAY`, `FACTURATION-SERVICE` et `RESERVATION-SERVICE` sont bien enregistrés (`UP`).
+Vérifier ensuite dans Eureka (`http://localhost:8761`) que `API-GATEWAY`, `FACTURATION` et `RESERVATION` sont bien enregistrés (`UP`).
 
 ---
 
 ## 5. Endpoints et exemples (`curl`)
 
 Tous les endpoints sont accessibles directement sur `http://localhost:8085` **ou** via l'API Gateway sur `http://localhost:9000`.
+
+**Un jeton est obligatoire** : ajouter `-H "Authorization: Bearer <jeton>"` à chaque exemple de ce guide. Le jeton est le champ `accessToken` renvoyé par `POST http://localhost:9000/api/auth/login` (`{"email": "...", "password": "..."}`). Les créations et modifications demandent un compte `PROPRIETAIRE`.
 
 ### 5.1 CRUD Factures (`/api/invoices`)
 
@@ -204,7 +269,7 @@ curl -X PATCH http://localhost:9000/api/invoices/1/cancel
 - `400 Bad Request` : champs manquants ou invalides (`quantity < 1`, `unitPrice <= 0`, JSON invalide, `endDate <= startDate`).
 - `404 Not Found` : facture, ligne ou réservation (OpenFeign) introuvable.
 - `409 Conflict` : facture déjà existante pour `reservationId`, transition de statut interdite (`PAID` → `CANCELLED`, etc.), modification d'une facture non `ISSUED`.
-- `503 Service Unavailable` : `reservation-service` (`reservation-stub`) ou RabbitMQ indisponible.
+- `503 Service Unavailable` : `reservation-service` ou RabbitMQ indisponible.
 
 ---
 
@@ -218,23 +283,23 @@ sequenceDiagram
     participant Gateway as API Gateway (9000)
     participant Fact as facturation-service (8085)
     participant Eureka as Eureka (8761)
-    participant Stub as reservation-stub (8082)
+    participant Resa as reservation-service (8082)
 
     Client->>Gateway: POST /api/invoices/from-reservation/1
-    Gateway->>Fact: Forward (lb://facturation-service)
-    Fact->>Eureka: Résout "reservation-service"
-    Fact->>Stub: Feign GET /api/reservations/1
-    Stub-->>Fact: 200 JSON (id, roomId, roomLabel, userId, guestName, ownerId, checkIn, checkOut, nights, nightlyPrice, totalAmount, currency)
+    Gateway->>Fact: Forward (lb://facturation)
+    Fact->>Eureka: Résout "reservation"
+    Fact->>Resa: Feign GET /api/reservations/1
+    Resa-->>Fact: 200 JSON (id, roomId, roomLabel, userId, guestName, ownerId, checkIn, checkOut, nights, nightlyPrice, totalAmount, currency)
     Fact->>Fact: Crée Invoice (ISSUED) + InvoiceLine(s) dans PostgreSQL
     Fact-->>Gateway: 201 Created (InvoiceResponse + lines)
 ```
 
-- **Qui appelle qui** : `facturation-service` appelle `reservation-service` (`reservation-stub`) via l'interface Feign `ReservationClient` résolue par Eureka.
+- **Qui appelle qui** : `facturation-service` appelle `reservation-service` via l'interface Feign `ReservationClient` résolue par Eureka.
 - **Champs lus depuis Reservation** : `id`, `roomId`, `roomLabel`, `userId` / `guestId`, `guestName`, `ownerId`, `checkIn`, `checkOut`, `nights`, `nightlyPrice`, `totalAmount`, `currency`, `expiresAt`.
 - **Gestion d'erreurs** :
-  - `404` si la réservation n'existe pas dans le stub.
+  - `404` si la réservation n'existe pas.
   - `409` si une facture existe déjà pour ce `reservationId`.
-  - `503` si `reservation-stub` est arrêté ou absent d'Eureka.
+  - `503` si `reservation-service` est arrêté ou absent d'Eureka.
 
 ### Scénario 2 — Asynchrone via RabbitMQ (`reservation.confirmed` → `invoice.created`)
 
@@ -267,10 +332,10 @@ sequenceDiagram
 
 ---
 
-## 7. Comment tester avec le stub et sans le vrai `Reservation`
+## 7. Comment tester les 2 scénarios
 
-### Tester le Scénario 1 (OpenFeign + `reservation-stub`)
-Le stub pré-charge les réservations fictives **ID `1` à `5`** (`GET http://localhost:8082/api/reservations`) :
+### Tester le Scénario 1 (OpenFeign)
+Une réservation faite sur le site reçoit déjà sa facture par RabbitMQ. Pour essayer l'appel synchrone, supprimer d'abord cette facture (`DELETE /api/invoices/{id}`), puis utiliser l'identifiant de la réservation (ici `1`) :
 
 1. **Cas nominal (`201 Created`)** :
    ```bash
@@ -281,7 +346,7 @@ Le stub pré-charge les réservations fictives **ID `1` à `5`** (`GET http://lo
    ```bash
    curl -X POST http://localhost:9000/api/invoices/from-reservation/999
    ```
-4. **Service indisponible (`503 Service Unavailable`)** : arrêter `reservation-stub` (ex. `docker compose stop reservation-stub`), puis appeler :
+4. **Service indisponible (`503 Service Unavailable`)** : arrêter Reservation (`docker compose stop reservation-service`), puis appeler :
    ```bash
    curl -X POST http://localhost:9000/api/invoices/from-reservation/2
    ```
@@ -329,7 +394,7 @@ curl http://localhost:9000/api/invoices/reservation/200
 
 ## 8. Limites
 
-- **Simulation du microservice `Reservation`** : pour préserver l'indépendance du module et éviter de modifier le microservice `reservation-service` principal, les appels synchrones OpenFeign (`Scénario 1`) s'appuient sur le stub `reservation-stub` (données en mémoire non persistées, réinitialisées au redémarrage), et les événements `reservation.confirmed` (`Scénario 2`) sont testés via l'endpoint de simulation ou l'interface RabbitMQ.
+- **Paiement en ligne** : simulé avec `PAYMENT_MOCK=true` ; avec `PAYMENT_MOCK=false` et une clé `test_`, `POST /api/invoices/{id}/pay-online` ouvre la page de test de Mollie.
 - **Paiement simulé** : les endpoints `/pay` et `/verify` simulent la confirmation de paiement sans appel réel à un prestataire externe (Flouci / Stripe).
 - **Sécurité Gateway sur `/api/invoices/**`** : un jeton du service User est obligatoire (rôles `VOYAGEUR_ETUDIANT`, `PROPRIETAIRE`, `ADMIN`). Le webhook Mollie ne passe donc pas par la Gateway : le paiement est confirmé au retour sur le site ou par le contrôle des échéances.
 
@@ -346,7 +411,7 @@ curl http://localhost:9000/api/invoices/reservation/200
    - `tax_amount` = `(subtotal - discount_amount) * app.invoice.tax-rate` (défaut `0.19`).
    - `total_amount` = `subtotal - discount_amount + tax_amount` (arrondi `BigDecimal` à 2 décimales `HALF_UP`, recalculé à chaque opération sur les lignes).
 3. **Cycle de vie, échéance et annulation** :
-   - `due_date` calculée par défaut à `created_at + app.invoice.due-days` (défaut `7` jours).
+   - `due_date` calculée par défaut à `created_at + app.invoice.due-days` (défaut `7` jours), remplacé par le délai de paiement de la partie 11.
    - Transitions autorisées : `ISSUED` → `PAID` ou `ISSUED` → `CANCELLED` uniquement. `PAID` et `CANCELLED` sont définitifs (`409 Conflict` sinon).
    - Annulation via `POST /api/invoices/{id}/cancel` avec `{ "reason": "..." }` obligatoire (`cancelled_at`, `cancel_reason`).
    - Suppression physique (`DELETE /api/invoices/{id}`) refusée avec `409 Conflict` si la facture est `PAID` ou `CANCELLED`.
@@ -432,8 +497,8 @@ curl.exe -o facture-1.pdf http://localhost:9000/api/invoices/1/pdf
 curl.exe -X POST http://localhost:9000/api/invoices/1/duplicate
 curl.exe -X POST http://localhost:9000/api/invoices/1/mark-sent
 
-# Provoquer le Circuit Breaker (503) en arrêtant reservation-stub
-wsl -d Ubuntu-24.04 -- bash -lc "cd '/mnt/d/tlechargements/StayEasy_Microservices_Layered (1)/stayeasy' && docker compose stop reservation-stub"
+# Provoquer le Circuit Breaker (503) en arrêtant Reservation
+docker compose stop reservation-service
 curl.exe -i -X POST http://localhost:9000/api/invoices/from-reservation/3
 
 # DLQ RabbitMQ (visible aussi dans http://localhost:15672 -> Queues -> reservation.confirmed.dlq)
@@ -446,16 +511,16 @@ curl.exe -X POST http://localhost:9000/api/invoices/admin/dead-letters/requeue
 
 ## 11. Annulation automatique des factures impayées & Email client
 
-1. **Délai de paiement configurable (`app.invoice.payment-delay`, défaut `48h`, `2m` en démo)** :
+1. **Délai de paiement configurable (`app.invoice.payment-delay`, variable `PAYMENT_DELAY`, défaut `15m`)** :
    - À l'émission (`POST /api/invoices`, OpenFeign ou RabbitMQ), `due_date = created_at + payment-delay`. Si `dueDate` est fourni dans la requête, il est conservé (refusé `400` s'il est dans le passé).
-2. **Job planifié (`OverdueInvoiceScheduler`, intervalle `app.invoice.overdue-check-interval`, défaut `5m`)** :
+2. **Job planifié (`OverdueInvoiceScheduler`, intervalle variable `OVERDUE_CHECK_INTERVAL`, défaut `1m`)** :
    - Recherche les factures `ISSUED` dont `due_date` est dépassée.
    - Si `gateway_payment_ref` est présent, vérifie d'abord Mollie (`GET /payments/{id}`) : si `"paid"` et montant/devise/numéro concordent, la facture passe à `PAID` sans annulation ni email ; si Mollie est indisponible, l'annulation est reportée au passage suivant.
    - Sinon, la facture passe à `CANCELLED` (`cancel_reason=NON_PAYEE`, `cancelled_at` renseigné) et un email français (HTML + texte) est envoyé via Spring Mail (`3` tentatives max, `cancellation_mail_sent_at`, `cancellation_mail_attempts`).
 3. **Configuration Gmail (mot de passe d'application)** :
    - Activer la **validation en deux étapes** sur votre compte Google, puis créer un **mot de passe d'application** de 16 caractères et le renseigner dans `.env` (`MAIL_PASSWORD=...`, `MAIL_USERNAME=...`, `MAIL_FROM=...`, `APP_MAIL_ENABLED=true`).
    - Optionnel : `APP_MAIL_TEST_RECIPIENT` redirige tous les emails vers une adresse de test.
-   - Optionnel : profil `mailhog` dans `docker-compose.yml` (`SMTP 1025`, UI `http://localhost:8025`).
+   - Optionnel : boîte de test locale, `docker compose --profile mailhog up -d mailhog` (SMTP `1025`, UI `http://localhost:8025`), avec les valeurs indiquées dans `.env.example`.
 
 ### Commandes `curl.exe` de test (PowerShell)
 
