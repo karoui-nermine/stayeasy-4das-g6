@@ -4,7 +4,7 @@
 
 ### 1. Récupérer la branche
 
-`facturation` contient déjà `main`, `molka`, `isra-khlifi`, `colocation` et `reservation` (versions du 25/12/2026) :
+`facturation` contient déjà `main`, `molka` (version du 28/12/2026), `isra-khlifi`, `colocation`, `reservation` et `accomodation` :
 
 ```powershell
 git status                      # enregistrer d'abord son travail (git add, git commit)
@@ -12,9 +12,7 @@ git fetch origin
 git merge origin/facturation
 ```
 
-- La branche `molka` du 28/12/2026 contient déjà `facturation` ; elle y ajoute la connexion par Keycloak, décrite dans ses propres guides (`infra/keycloak/README.md`).
 - Utiliser `git fetch` avant : sans lui, Git fusionne une ancienne version de la branche.
-- La branche `accomodation` n'est pas incluse et donne des conflits. Son code du service Hébergement est déjà présent, dans la version complétée par la branche `reservation`.
 - En cas de conflit sur `Backend/facturation-service` ou `Frontend/src/app/invoices`, garder la version de `facturation` :
   ```powershell
   git checkout origin/facturation -- Backend/facturation-service Frontend/src/app/invoices
@@ -32,7 +30,7 @@ docker compose up -d --build
 docker compose ps -a
 ```
 
-- Site : http://localhost:3000. Créer deux comptes avec « Créer un compte » : un propriétaire et un voyageur.
+- Site : http://localhost:3000. La connexion passe par Keycloak (http://localhost:8180). Créer deux comptes avec « Créer un compte », un propriétaire et un voyageur, ou utiliser les comptes de démonstration de `infra/keycloak/README.md`.
 - Santé du service : http://localhost:8085/actuator/health doit afficher `UP`.
 - Le propriétaire crée un hébergement et une chambre, le voyageur réserve : la facture apparaît dans **Factures**.
 
@@ -56,7 +54,7 @@ docker compose up -d facturation-service
 | `PRECONDITION_FAILED - inequivalent arg 'x-dead-letter-exchange'` | `facturation.queue` a été créée par l'ancienne version | supprimer la file (étape 4) |
 | Erreur SQL au démarrage de facturation | tables d'une ancienne version | recréer la base (étape 4) |
 | `503` par la Gateway juste après un démarrage | le service n'est pas encore connu d'Eureka | attendre une minute |
-| `401` | jeton absent, ou `JWT_SECRET` différent entre User, Gateway et Facturation | se reconnecter ; laisser `JWT_SECRET` vide dans `.env` |
+| `401` | jeton absent ou expiré, ou Keycloak arrêté | vérifier `docker compose ps -a keycloak`, puis se reconnecter |
 | Facture annulée toute seule | `PAYMENT_DELAY` dépassé (15 minutes par défaut) | augmenter `PAYMENT_DELAY` dans `.env` |
 | `mvn test` se connecte à RabbitMQ | `InvoiceIntegrationTest` utilise `localhost:5672` | `mvn test "-Dtest=!InvoiceIntegrationTest"` |
 
