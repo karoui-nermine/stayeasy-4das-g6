@@ -83,7 +83,7 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ErrorResponse> build(HttpStatus status, String message) {
-        return ResponseEntity.status(status)
+        return ResponseEntity.status(status).contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)
                 .body(new ErrorResponse(LocalDateTime.now(), status.value(), status.getReasonPhrase(), message));
     }
 }
