@@ -20,9 +20,19 @@
 </main>
 <script>
   // Le site prépare la connexion (state, PKCE) puis affiche la page de connexion Keycloak du realm stayeasy.
-  fetch("http://localhost:3000/", { mode: "no-cors" })
-    .then(function () { location.replace("http://localhost:3000/?connexion=keycloak"); })
-    .catch(function () { document.getElementById("message").textContent = "Le site StayEasy (port 3000) n’est pas démarré. Lancez le front, puis rechargez cette page."; });
+  // Sans réponse en 3 secondes (démarrage de Docker), la page réessaie toute seule.
+  function ouvrir(essai) {
+    var controle = new AbortController();
+    var delai = setTimeout(function () { controle.abort(); }, 3000);
+    fetch("http://localhost:3000/", { mode: "no-cors", cache: "no-store", signal: controle.signal })
+      .then(function () { location.replace("http://localhost:3000/?connexion=keycloak"); })
+      .catch(function () {
+        clearTimeout(delai);
+        if (essai >= 3) document.getElementById("message").textContent = "Le site StayEasy (port 3000) ne répond pas encore. Nouvel essai en cours…";
+        setTimeout(function () { ouvrir(essai + 1); }, 2000);
+      });
+  }
+  ouvrir(1);
 </script>
 </body>
 </html>

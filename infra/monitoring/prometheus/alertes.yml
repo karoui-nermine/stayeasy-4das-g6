@@ -1,0 +1,11 @@
+groups:
+  - name: stayeasy
+    rules:
+      - alert: ServiceArrete
+        expr: up == 0
+        for: 30s
+        annotations: { summary: "{{ $labels.service }} ne repond plus" }
+      - alert: MessagesEnAttente
+        expr: rabbitmq_queue_messages_ready > 20
+        for: 1m
+        annotations: { summary: "RabbitMQ : des messages ne sont pas traites" }

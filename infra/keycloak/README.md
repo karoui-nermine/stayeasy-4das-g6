@@ -56,7 +56,7 @@ La console d'administration reste sur http://localhost:8180/admin (realm `master
 
 ## Tests
 
-Importer `postman/StayEasy-Keycloak.postman_collection.json` et lancer les requêtes dans l'ordre (401, 200, 403).
+Importer `Documentation/Postman/StayEasy-Keycloak.postman_collection.json` et lancer les requêtes dans l'ordre (401, 200, 403).
 
 ## Hors développement local
 
