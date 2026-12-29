@@ -5,7 +5,7 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "test": "jest",
+    "test": "node --test",
     "demo:accounts": "node scripts/create-demo-accounts.js"
   },
   "dependencies": {

@@ -1,0 +1,937 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Utilisateur",
+    "version": "1.0.0",
+    "description": "Microservice partagé User (MS7) de StayEasy : comptes, profils et connexion avec Keycloak."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/auth/register": {
+      "post": {
+        "tags": [
+          "Connexion"
+        ],
+        "summary": "Créer un compte",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Inscription"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Jeton et utilisateur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Données invalides",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Adresse e-mail déjà utilisée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Keycloak ne répond pas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": [
+          "Connexion"
+        ],
+        "summary": "Se connecter et recevoir un jeton Keycloak",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Connexion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Jeton et utilisateur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "E-mail ou mot de passe incorrect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Keycloak ne répond pas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/auth/keycloak": {
+      "post": {
+        "tags": [
+          "Connexion"
+        ],
+        "summary": "Échanger le code de la page Keycloak contre un jeton",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeKeycloak"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Jeton et utilisateur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Données invalides",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Code expiré",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Compte suspendu ou sans e-mail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Keycloak ne répond pas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/users/me": {
+      "get": {
+        "tags": [
+          "Utilisateurs"
+        ],
+        "summary": "Son propre compte",
+        "responses": {
+          "200": {
+            "description": "Utilisateur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Utilisateur"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Utilisateur introuvable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users": {
+      "post": {
+        "tags": [
+          "Utilisateurs"
+        ],
+        "summary": "Créer un utilisateur (administrateur)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NouvelUtilisateur"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Utilisateur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Utilisateur"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Données invalides",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Adresse e-mail déjà utilisée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/technicians": {
+      "get": {
+        "tags": [
+          "Utilisateurs"
+        ],
+        "summary": "Techniciens actifs : numéro et nom seulement",
+        "responses": {
+          "200": {
+            "description": "Techniciens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Technicien"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/keycloak/{kid}": {
+      "get": {
+        "tags": [
+          "Utilisateurs"
+        ],
+        "summary": "Retrouver un utilisateur par son identifiant Keycloak (administrateur ou service)",
+        "parameters": [
+          {
+            "name": "kid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Utilisateur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Utilisateur"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Utilisateur introuvable"
+          }
+        }
+      }
+    },
+    "/api/users/{id}": {
+      "get": {
+        "tags": [
+          "Utilisateurs"
+        ],
+        "summary": "Consulter un compte (le sien, ou administrateur)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "example": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Utilisateur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Utilisateur"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Utilisateur introuvable"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Utilisateurs"
+        ],
+        "summary": "Modifier un compte (administrateur)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "example": 1
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Modification"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Utilisateur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Utilisateur"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Données invalides",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Utilisateur introuvable"
+          },
+          "409": {
+            "description": "Adresse e-mail déjà utilisée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/{id}/profil": {
+      "get": {
+        "tags": [
+          "Profils"
+        ],
+        "summary": "Compte avec ses profils voyageur et propriétaire",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "example": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Compte et profils",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Profil"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Utilisateur introuvable"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/profil-voyageur": {
+      "put": {
+        "tags": [
+          "Profils"
+        ],
+        "summary": "Modifier le profil voyageur",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "example": 1
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfilLibre"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Profil enregistré",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfilLibre"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Données invalides",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Utilisateur introuvable"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/profil-proprietaire": {
+      "put": {
+        "tags": [
+          "Profils"
+        ],
+        "summary": "Modifier le profil propriétaire",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "example": 1
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfilLibre"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Profil enregistré",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfilLibre"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Données invalides",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Utilisateur introuvable"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/statut": {
+      "put": {
+        "tags": [
+          "Utilisateurs"
+        ],
+        "summary": "Activer, suspendre ou désactiver un compte (administrateur)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            },
+            "example": 1
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Statut"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Utilisateur",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Utilisateur"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Données invalides",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Utilisateur introuvable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "Utilisateur": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "example": 1
+          },
+          "keycloakId": {
+            "type": "string",
+            "example": "6f1c…"
+          },
+          "nom": {
+            "type": "string",
+            "example": "Kazdaghli"
+          },
+          "prenom": {
+            "type": "string",
+            "example": "Lina"
+          },
+          "email": {
+            "type": "string",
+            "example": "voyageur@stayeasy.tn"
+          },
+          "telephone": {
+            "type": "string",
+            "example": "+216 20 000 000",
+            "nullable": true
+          },
+          "role": {
+            "type": "string",
+            "example": "VOYAGEUR_ETUDIANT",
+            "enum": [
+              "VOYAGEUR_ETUDIANT",
+              "PROPRIETAIRE",
+              "EQUIPE_TECHNIQUE",
+              "ADMIN"
+            ]
+          },
+          "statut": {
+            "type": "string",
+            "example": "ACTIF",
+            "enum": [
+              "ACTIF",
+              "SUSPENDU",
+              "DESACTIVE"
+            ]
+          },
+          "dateInscription": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Session": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "example": "eyJhbGciOi…"
+          },
+          "tokenType": {
+            "type": "string",
+            "example": "Bearer"
+          },
+          "expiresIn": {
+            "type": "integer",
+            "example": 300
+          },
+          "idToken": {
+            "type": "string",
+            "example": "eyJhbGciOi…"
+          },
+          "user": {
+            "$ref": "#/components/schemas/Utilisateur"
+          }
+        }
+      },
+      "Inscription": {
+        "type": "object",
+        "properties": {
+          "nom": {
+            "type": "string",
+            "example": "Ben Salah"
+          },
+          "prenom": {
+            "type": "string",
+            "example": "Sami"
+          },
+          "email": {
+            "type": "string",
+            "example": "sami@example.com"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "minLength": 10,
+            "maxLength": 128
+          },
+          "telephone": {
+            "type": "string",
+            "example": "+216 20 000 000"
+          },
+          "role": {
+            "type": "string",
+            "example": "VOYAGEUR_ETUDIANT",
+            "enum": [
+              "VOYAGEUR_ETUDIANT",
+              "PROPRIETAIRE",
+              "EQUIPE_TECHNIQUE"
+            ]
+          }
+        },
+        "required": [
+          "nom",
+          "prenom",
+          "email",
+          "password"
+        ]
+      },
+      "Connexion": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "voyageur@stayeasy.tn"
+          },
+          "password": {
+            "type": "string",
+            "format": "password"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
+      },
+      "CodeKeycloak": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "code reçu"
+          },
+          "redirectUri": {
+            "type": "string",
+            "example": "http://localhost:3000/"
+          },
+          "codeVerifier": {
+            "type": "string",
+            "example": "valeur PKCE"
+          }
+        },
+        "required": [
+          "code",
+          "redirectUri",
+          "codeVerifier"
+        ]
+      },
+      "NouvelUtilisateur": {
+        "type": "object",
+        "properties": {
+          "keycloakId": {
+            "type": "string",
+            "example": "6f1c…"
+          },
+          "nom": {
+            "type": "string",
+            "example": "Ben Salah"
+          },
+          "prenom": {
+            "type": "string",
+            "example": "Sami"
+          },
+          "email": {
+            "type": "string",
+            "example": "sami@example.com"
+          },
+          "telephone": {
+            "type": "string",
+            "example": "+216 20 000 000"
+          },
+          "role": {
+            "type": "string",
+            "example": "VOYAGEUR_ETUDIANT",
+            "enum": [
+              "VOYAGEUR_ETUDIANT",
+              "PROPRIETAIRE",
+              "EQUIPE_TECHNIQUE"
+            ]
+          }
+        },
+        "required": [
+          "keycloakId",
+          "email",
+          "role"
+        ]
+      },
+      "Modification": {
+        "type": "object",
+        "properties": {
+          "nom": {
+            "type": "string",
+            "example": "Ben Salah"
+          },
+          "prenom": {
+            "type": "string",
+            "example": "Sami"
+          },
+          "email": {
+            "type": "string",
+            "example": "sami@example.com"
+          },
+          "telephone": {
+            "type": "string",
+            "example": "+216 20 000 000"
+          },
+          "role": {
+            "type": "string",
+            "example": "PROPRIETAIRE",
+            "enum": [
+              "VOYAGEUR_ETUDIANT",
+              "PROPRIETAIRE",
+              "EQUIPE_TECHNIQUE"
+            ]
+          }
+        }
+      },
+      "Statut": {
+        "type": "object",
+        "properties": {
+          "statut": {
+            "type": "string",
+            "example": "SUSPENDU",
+            "enum": [
+              "ACTIF",
+              "SUSPENDU",
+              "DESACTIVE"
+            ]
+          }
+        },
+        "required": [
+          "statut"
+        ]
+      },
+      "Technicien": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "3"
+          },
+          "nom": {
+            "type": "string",
+            "example": "Nom"
+          },
+          "prenom": {
+            "type": "string",
+            "example": "Prénom"
+          }
+        }
+      },
+      "ProfilLibre": {
+        "type": "object",
+        "additionalProperties": true,
+        "example": {
+          "preferences": "NATURE,CALME"
+        }
+      },
+      "Profil": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Utilisateur"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "profilVoyageur": {
+                "$ref": "#/components/schemas/ProfilLibre"
+              },
+              "profilProprietaire": {
+                "$ref": "#/components/schemas/ProfilLibre"
+              }
+            }
+          }
+        ]
+      },
+      "Erreur": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "example": "Données invalides."
+          }
+        }
+      }
+    }
+  }
+}

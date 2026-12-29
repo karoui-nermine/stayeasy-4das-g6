@@ -5,6 +5,8 @@ const amqp = require('amqplib');
 const { Eureka } = require('eureka-js-client');
 const keycloak = require('./keycloak');
 const { verifyPassword } = require('./password');
+const metrics = require('./metrics');
+const openapi = require('./openapi.json');
 
 const PORT = 8087;
 const HOST = process.env.EUREKA_INSTANCE_HOST || 'localhost';
@@ -16,6 +18,7 @@ const pool = new Pool({ connectionString: process.env.DB_URL || 'postgresql://st
 // le service : le pool l'écarte et en ouvre une nouvelle à la prochaine requête.
 pool.on('error', error => console.error('PostgreSQL : connexion inactive perdue :', error.message));
 const app = express();
+app.use(metrics.measure);
 app.use(express.json({ limit: '16kb' }));
 
 let channel = null;
@@ -161,6 +164,8 @@ function publishRegistered(user) {
 }
 
 app.get('/health', (req, res) => res.json({ status: 'UP' }));
+app.get('/metrics', (req, res) => res.type('text/plain').send(metrics.render()));
+app.get('/v3/api-docs', (req, res) => res.json(openapi));
 
 app.post('/api/auth/register', wrap(async (req, res) => {
   const body = req.body;
@@ -426,7 +431,8 @@ async function start() {
         name: 'MyOwn',
       },
     },
-    eureka: { host: process.env.EUREKA_HOST || 'localhost', port: 8761, servicePath: '/eureka/apps/' },
+    eureka: { host: process.env.EUREKA_HOST || 'localhost', port: 8761, servicePath: '/eureka/apps/',
+      maxRetries: 20, requestRetryDelay: 500 }, // Eureka démarre parfois après nous : on réessaie pendant environ 100 secondes
   }).start();
 }
 
