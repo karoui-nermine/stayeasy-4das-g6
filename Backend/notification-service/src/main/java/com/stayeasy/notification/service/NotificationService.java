@@ -4,6 +4,7 @@ import com.stayeasy.notification.client.UserClient;
 import com.stayeasy.notification.controller.UserMockController;
 import com.stayeasy.notification.dto.NotificationResponse;
 import com.stayeasy.notification.dto.SendNotificationRequest;
+import com.stayeasy.notification.dto.UpdateNotificationRequest;
 import com.stayeasy.notification.dto.UserRecipientDto;
 import com.stayeasy.notification.entity.Notification;
 import com.stayeasy.notification.entity.NotificationStatus;
@@ -14,6 +15,7 @@ import com.stayeasy.notification.exception.ServiceUnavailableException;
 import com.stayeasy.notification.mapper.NotificationMapper;
 import com.stayeasy.notification.repository.NotificationRepository;
 import com.stayeasy.notification.security.CurrentUser;
+import io.micrometer.core.instrument.MeterRegistry;
 import feign.FeignException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,8 +23,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,18 +42,21 @@ public class NotificationService {
     private final UserClient userClient;
     private final EmailSender emailSender;
     private final boolean userMockFallback;
+    private final MeterRegistry meters;
 
     public NotificationService(
             NotificationRepository repository,
             NotificationMapper mapper,
             UserClient userClient,
             EmailSender emailSender,
-            @Value("${notification.user-mock.fallback:true}") boolean userMockFallback) {
+            @Value("${notification.user-mock.fallback:true}") boolean userMockFallback,
+            MeterRegistry meters) {
         this.repository = repository;
         this.mapper = mapper;
         this.userClient = userClient;
         this.emailSender = emailSender;
         this.userMockFallback = userMockFallback;
+        this.meters = meters;
     }
 
     public List<NotificationResponse> findAll(String recipientId) {
@@ -83,6 +91,21 @@ public class NotificationService {
     public NotificationResponse retry(Long id, CurrentUser user) {
         getOwned(id, user);
         return retry(id);
+    }
+
+    /** Correction du texte par un administrateur, tant que le destinataire ne l'a pas lue. */
+    @Transactional
+    public NotificationResponse update(Long id, UpdateNotificationRequest request, CurrentUser user) {
+        if (user != null && !user.isAdmin()) {
+            throw new ForbiddenException("Seul un administrateur peut corriger une notification");
+        }
+        Notification n = getEntity(id);
+        if (n.getReadAt() != null) {
+            throw new ConflictException("Notification déjà lue : elle ne peut plus être corrigée");
+        }
+        n.setTitle(request.getTitle().trim());
+        n.setMessage(request.getMessage().trim());
+        return mapper.toResponse(repository.save(n));
     }
 
     /** Suppression définitive, réservée au destinataire (ou à l'administrateur). */
@@ -180,7 +203,9 @@ public class NotificationService {
                 log.debug("Événement {} : rien à envoyer aux rôles {}", routingKey, roles);
                 return;
             }
-            EventTemplate template = buildEventTemplate(routingKey, role, payload);
+            Map<String, Object> own = new HashMap<>(payload);
+            if (payload.get("shares") instanceof Map<?, ?> shares) own.put("share", shares.get(recipientId));
+            EventTemplate template = buildEventTemplate(routingKey, role, own);
             UserRecipientDto recipient = resolveRecipient(recipientId, false);
             String email = (ROLE_CLIENT.equals(role) && payload.get("email") != null)
                     ? String.valueOf(payload.get("email"))
@@ -223,6 +248,8 @@ public class NotificationService {
         } else {
             notification.markAsFailed(result.errorMessage());
         }
+        // Compteur lu par Prometheus et affiché dans Grafana
+        meters.counter("stayeasy.notifications", "type", notification.getType(), "status", notification.getStatus().name()).increment();
         return repository.save(notification);
     }
 
@@ -257,13 +284,20 @@ public class NotificationService {
     public static final String ROLE_CLIENT = "CLIENT";
     public static final String ROLE_OWNER = "PROPRIETAIRE";
     public static final String ROLE_TECH = "TECHNICIEN";
+    /** Séjour partagé : son créateur (qui peut être un voyageur) et les participants. */
+    public static final String ROLE_ORGANIZER = "ORGANISATEUR";
+    public static final String ROLE_MEMBER = "PARTICIPANT";
 
-    /** Destinataires de l'événement et leurs rôles, dans l'ordre client → propriétaire → technicien. */
+    /** Destinataires de l'événement et leurs rôles, dans l'ordre client → propriétaire → technicien → organisateur → participants. */
     private Map<String, List<String>> extractRecipients(Map<String, Object> payload) {
         Map<String, List<String>> recipients = new LinkedHashMap<>();
         addFirst(recipients, payload, ROLE_CLIENT, "recipientId", "userId", "guestId", "clientId", "reportedBy");
         addFirst(recipients, payload, ROLE_OWNER, "ownerId", "proprietaireId", "hostId");
         addFirst(recipients, payload, ROLE_TECH, "technicianId", "technicienId", "assigneeId");
+        addFirst(recipients, payload, ROLE_ORGANIZER, "organizerId");
+        if (payload.get("memberIds") instanceof List<?> members) {
+            members.forEach(id -> recipients.computeIfAbsent(String.valueOf(id), key -> new ArrayList<>()).add(ROLE_MEMBER));
+        }
         return recipients;
     }
 
@@ -287,6 +321,7 @@ public class NotificationService {
         String res = v(m, "reservationId");
         String room = v(m, "roomId");
         String maint = v(m, "maintenanceId");
+        if (routingKey.startsWith("colocation.")) return colocationTemplate(routingKey, role, m);
         return switch (routingKey) {
             case "reservation.requested" -> switch (role) {
                 case ROLE_CLIENT -> new EventTemplate("reservation-service", "RESERVATION", "Réservation enregistrée",
@@ -297,16 +332,46 @@ public class NotificationService {
             };
             case "reservation.confirmed" -> switch (role) {
                 case ROLE_CLIENT -> new EventTemplate("reservation-service", "RESERVATION", "Réservation confirmée",
-                        "Votre réservation #" + res + " est confirmée.");
+                        "Votre réservation #" + res + " est confirmée." + (m.containsKey("paymentId") && m.get("paymentId") == null
+                                ? " Réglez la facture avant son échéance pour la conserver." : ""));
                 case ROLE_OWNER -> new EventTemplate("reservation-service", "RESERVATION", "Nouvelle réservation",
                         "La réservation #" + res + " a été confirmée pour la chambre " + room + ". Préparez l'accueil du voyageur.");
                 default -> null;
             };
-            case "reservation.cancelled" -> switch (role) {
+            // Refus du propriétaire : seul le voyageur est prévenu, avec la raison
+            case "reservation.cancelled" -> "REJECTED".equals(m.get("status")) ? (ROLE_CLIENT.equals(role)
+                    ? new EventTemplate("reservation-service", "RESERVATION", "Demande de réservation refusée",
+                            "Le propriétaire a refusé votre demande de réservation #" + res + ". Raison : " + v(m, "rejectionReason"))
+                    : null) : switch (role) {
                 case ROLE_CLIENT -> new EventTemplate("reservation-service", "RESERVATION", "Réservation annulée",
-                        "Votre réservation #" + res + " a été annulée.");
-                case ROLE_OWNER -> new EventTemplate("reservation-service", "RESERVATION", "Réservation annulée par le voyageur",
-                        "La réservation #" + res + " a été annulée : les dates de la chambre " + room + " sont de nouveau disponibles.");
+                        "Votre réservation #" + res + " a été annulée" + cancelCause(m) + ".");
+                case ROLE_OWNER -> new EventTemplate("reservation-service", "RESERVATION",
+                        cancelCause(m).isEmpty() ? "Réservation annulée par le voyageur" : "Réservation annulée",
+                        "La réservation #" + res + " a été annulée" + cancelCause(m) + " : les dates de la chambre " + room + " sont de nouveau disponibles.");
+                default -> null;
+            };
+            case "reservation.updated" -> switch (role) {
+                case ROLE_CLIENT -> new EventTemplate("reservation-service", "RESERVATION", "Dates modifiées",
+                        "Votre réservation #" + res + " est maintenant " + dates(m) + ". Sa facture suit le nouveau prix.");
+                case ROLE_OWNER -> new EventTemplate("reservation-service", "RESERVATION", "Dates de réservation modifiées",
+                        "Le voyageur a changé les dates de la réservation #" + res + " (chambre " + room + ") : " + dates(m) + ".");
+                default -> null;
+            };
+            case "invoice.created" -> ROLE_CLIENT.equals(role) ? new EventTemplate("facturation-service", "PAYMENT", "Facture à payer",
+                    "Votre facture " + v(m, "invoiceNumber") + (m.get("totalAmount") != null ? " de " + m.get("totalAmount") + " " + v(m, "currency") : "")
+                            + forReservation(m) + " est prête.") : null;
+            case "invoice.failed" -> switch (role) {
+                case ROLE_CLIENT -> new EventTemplate("facturation-service", "PAYMENT", "Facture non payée",
+                        "Votre facture " + v(m, "invoiceNumber") + forReservation(m) + " n'a pas été payée à temps : elle est annulée.");
+                case ROLE_OWNER -> new EventTemplate("facturation-service", "PAYMENT", "Facture non payée",
+                        "Le voyageur n'a pas payé la facture " + v(m, "invoiceNumber") + forReservation(m) + " à temps.");
+                default -> null;
+            };
+            case "invoice.cancelled" -> switch (role) {
+                case ROLE_CLIENT -> new EventTemplate("facturation-service", "PAYMENT", "Facture annulée",
+                        "Le propriétaire a annulé votre facture " + v(m, "invoiceNumber") + forReservation(m) + ".");
+                case ROLE_OWNER -> new EventTemplate("facturation-service", "PAYMENT", "Facture annulée",
+                        "La facture " + v(m, "invoiceNumber") + forReservation(m) + " est annulée.");
                 default -> null;
             };
             case "invoice.paid", "payment.completed" -> switch (role) {
@@ -349,18 +414,88 @@ public class NotificationService {
                     "Hébergement supprimé", "Votre hébergement « " + v(m, "name") + " » et ses chambres ont été supprimés.") : null;
             case "room.created" -> ROLE_OWNER.equals(role) ? new EventTemplate("accommodation-service", "ACCOMMODATION",
                     "Chambre ajoutée", "La chambre " + v(m, "number") + " a été ajoutée à votre hébergement « " + v(m, "name") + " ».") : null;
-            case "colocation.joined" -> switch (role) {
-                case ROLE_CLIENT -> new EventTemplate("colocation-service", "COLOCATION", "Colocation rejointe",
-                        "Vous avez rejoint le séjour « " + v(m, "title") + " ».");
-                case ROLE_OWNER -> new EventTemplate("colocation-service", "COLOCATION", "Nouveau colocataire",
-                        "Un voyageur a rejoint le séjour partagé « " + v(m, "title") + " ».");
-                default -> null;
-            };
             case "user.registered" -> ROLE_CLIENT.equals(role) ? new EventTemplate("user-service", "SYSTEM",
                     "Bienvenue sur StayEasy", "Votre compte est prêt, bon séjour !") : null;
             default -> ROLE_CLIENT.equals(role) ? new EventTemplate("stayeasy", "SYSTEM", "Notification",
                     "Événement " + routingKey) : null;
         };
+    }
+
+    private static String forReservation(Map<String, Object> m) {
+        return m.get("reservationId") != null ? " pour la réservation #" + m.get("reservationId") : "";
+    }
+
+    private static String dates(Map<String, Object> m) {
+        return "du " + day(m, "checkIn") + " au " + day(m, "checkOut");
+    }
+
+    private static String day(Map<String, Object> m, String key) {
+        return m.get(key) == null ? "—" : LocalDate.parse(String.valueOf(m.get(key))).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+    }
+
+    /** Vide quand c'est le voyageur qui a annulé. */
+    private static String cancelCause(Map<String, Object> m) {
+        return switch (String.valueOf(m.get("cancelReason"))) {
+            case "PAYMENT_REFUSED" -> " car la facture n'a pas été payée";
+            case "INVOICE_CANCELLED" -> " car sa facture a été annulée";
+            case "DATES_UNAVAILABLE" -> " car les dates ne sont plus libres";
+            default -> "";
+        };
+    }
+
+    /** Séjours partagés : une phrase pour la personne concernée, une pour le créateur, une pour les participants. */
+    private EventTemplate colocationTemplate(String routingKey, String role, Map<String, Object> m) {
+        String stay = "« " + v(m, "title") + " »";
+        String subject = "« " + v(m, "subject") + " »";
+        String who = m.get("actorName") != null ? String.valueOf(m.get("actorName")) : "Un voyageur";
+        String date = m.get("date") != null ? " (" + m.get("date") + ")" : "";
+        String share = m.get("share") != null ? " Votre part est de " + m.get("share") + " TND, à rembourser au créateur du séjour." : "";
+        String[] text = switch (routingKey.substring("colocation.".length())) {
+            case "requested" -> texts("Demande de participation", "Votre demande pour rejoindre " + stay + " est envoyée.",
+                    who + " demande à rejoindre votre séjour " + stay + ". Acceptez ou refusez sa demande.", null);
+            case "request-cancelled" -> texts("Demande retirée", null, who + " ne demande plus à rejoindre votre séjour " + stay + ".", null);
+            case "joined" -> ROLE_CLIENT.equals(role)
+                    ? texts("Colocation rejointe", "Vous avez rejoint le séjour " + stay + ".", null, null)
+                    : texts("Nouveau colocataire", null, who + " a rejoint votre séjour " + stay + ".", who + " a rejoint le séjour " + stay + ".");
+            case "rejected" -> texts("Demande refusée", "Votre demande pour rejoindre " + stay + " a été refusée.", null, null);
+            case "left" -> texts("Départ d'un participant", null, who + " a quitté votre séjour " + stay + ".", who + " a quitté le séjour " + stay + ".");
+            case "updated" -> both("Séjour modifié", "Le séjour " + stay + " a été modifié : vérifiez ses dates et ses informations.");
+            case "closed" -> both("Séjour clôturé", "Le séjour " + stay + " est clôturé : il n'accepte plus de nouveaux participants.");
+            case "cancelled" -> both("Séjour annulé", "Le séjour " + stay + " est annulé.");
+            case "activity-added" -> both("Nouvelle activité", "L'activité " + subject + date + " a été ajoutée au séjour " + stay + ".");
+            case "activity-updated" -> both("Activité modifiée", "L'activité " + subject + date + " du séjour " + stay + " a été modifiée.");
+            case "activity-deleted" -> both("Activité supprimée", "L'activité " + subject + " du séjour " + stay + " a été supprimée.");
+            case "activity-joined" -> texts("Inscription à une activité", "Vous participez à l'activité " + subject + " du séjour " + stay + ".",
+                    who + " participe à l'activité " + subject + " du séjour " + stay + ".", null);
+            case "activity-left" -> texts("Désinscription d'une activité", null, who + " ne participe plus à l'activité " + subject + " du séjour " + stay + ".", null);
+            case "vote-added" -> texts("Nouveau vote", null, "Votre vote " + subject + " est ouvert dans le séjour " + stay + ".",
+                    "Un nouveau vote " + subject + " est ouvert dans le séjour " + stay + " : donnez votre avis.");
+            case "vote-updated" -> both("Vote modifié", "Le vote " + subject + " du séjour " + stay + " a été modifié : vérifiez votre choix.");
+            case "vote-closed" -> both("Vote terminé", "Le vote " + subject + " du séjour " + stay + " est terminé : les résultats sont disponibles.");
+            case "vote-cancelled" -> both("Vote annulé", "Le vote " + subject + " du séjour " + stay + " a été annulé.");
+            case "vote-cast" -> texts("Vote reçu", null, who + " a voté pour " + subject + " dans le séjour " + stay + ".", null);
+            case "reservation-requested" -> both("Réservation du groupe", v(m, "subject") + " : la réservation est demandée pour le séjour " + stay + ".");
+            case "reservation-confirmed" -> both("Réservation du groupe confirmée", v(m, "subject") + " : la réservation est confirmée pour le séjour " + stay + ".");
+            case "reservation-cancelled" -> both("Réservation du groupe annulée", v(m, "subject") + " : la réservation du séjour " + stay + " n'est plus valable.");
+            case "billing-paid" -> both("Facture du groupe payée", v(m, "subject") + " : la facture du séjour " + stay + " est payée." + share);
+            default -> null;
+        };
+        if (text == null) return null;
+        String message = switch (role) {
+            case ROLE_CLIENT -> text[1];
+            case ROLE_OWNER, ROLE_ORGANIZER -> text[2];
+            case ROLE_MEMBER -> text[3];
+            default -> null;
+        };
+        return message == null ? null : new EventTemplate("colocation-service", "COLOCATION", text[0], message);
+    }
+
+    private static String[] texts(String title, String person, String organizer, String member) {
+        return new String[]{title, person, organizer, member};
+    }
+
+    private static String[] both(String title, String message) {
+        return texts(title, null, message, message);
     }
 
     private Notification getEntity(Long id) {

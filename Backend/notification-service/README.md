@@ -37,15 +37,24 @@ Lancez `NotificationApplication` (`Backend/notification-service`, port `8086`).
 | `GET` | `/api/notifications` | Lister les notifications (`?userId=` ou `?recipientId=` optionnel) |
 | `GET` | `/api/notifications/{id}` | Consulter une notification |
 | `GET` | `/api/notifications/recipient/{userId}` | Récupérer le destinataire depuis MS7 via OpenFeign |
-| `POST` | `/api/notifications/send` | Scénario OpenFeign : lire email/préférences MS7, persister (`PENDING`) et envoyer (`SENT`) |
+| `POST` | `/api/notifications/send` | Scénario OpenFeign : lire email/préférences MS7, persister (`PENDING`) et envoyer (`SENT`) — administrateur |
+| `PUT` | `/api/notifications/{id}` | Corriger le titre et le message — administrateur ; **409** si elle est déjà lue |
 | `PATCH` | `/api/notifications/{id}/read` | Marquer comme lue |
 | `POST` | `/api/notifications/{id}/retry` | Relancer une notification en échec |
+| `DELETE` | `/api/notifications/{id}` | Supprimer une notification |
+
+Documentation testable : http://localhost:9000/swagger-ui.html (choisir **Notification**, puis **Authorize** avec le jeton).
+
+Les erreurs suivent le format **Problem Details** (`application/problem+json`) : `type`, `title`, `status`, `detail`, `instance`.
+Codes : 400 données invalides, 401 sans jeton, 403 mauvais rôle ou notification d'un autre, 404 introuvable, 409 action impossible, 503 service User arrêté.
+
+Mesure pour Grafana : `stayeasy_notifications_total`, par type et par statut.
 
 ## Événements RabbitMQ consommés
 
 - **Exchange** : `stayeasy.events` (`topic`)
 - **Queue** : `notification.queue`
-- **Routing keys** : `reservation.requested`, `reservation.confirmed`, `reservation.cancelled`, `invoice.paid`, `payment.completed`, `maintenance.completed`, `colocation.joined`, `user.registered`
+- **Routing keys** : `reservation.requested`, `reservation.confirmed`, `reservation.cancelled`, `reservation.updated`, `invoice.created`, `invoice.paid`, `invoice.failed`, `invoice.cancelled`, `payment.completed`, `maintenance.completed`, `colocation.*`, `user.registered`
 - **Déduplication** : contrainte unique `(event_id, recipient_id, channel)`
 - **Reprises bornées** : 3 tentatives (1 s, 2 s), puis le message part dans la file d'erreur `notification.dlq` (exchange `notification.dlx`) au lieu d'être relivré en boucle
 
@@ -58,9 +67,9 @@ Eureka n'affiche **que les services démarrés** qui se sont enregistrés ; il n
 | `NOTIFICATION-SERVICE` | 8086 | ce service |
 | `USER` | 8087 | OpenFeign (`lb://user`) : email et préférences du destinataire |
 | `RESERVATION` | 8082 | RabbitMQ : `reservation.requested`, `reservation.confirmed`, `reservation.cancelled` |
-| `FACTURATION` | 8085 | RabbitMQ : `invoice.paid` |
+| `FACTURATION` | 8085 | RabbitMQ : `invoice.created`, `invoice.paid`, `invoice.failed`, `invoice.cancelled` |
 | `MAINTENANCE` | 8083 | RabbitMQ : `maintenance.completed` |
-| `COLOCATION` | 8084 | RabbitMQ : `colocation.joined` |
+| `COLOCATION` | 8084 | RabbitMQ : `colocation.*` |
 | `API-GATEWAY` | 9000 | route `/api/notifications/**` |
 
 ## Tester les 2 scénarios (via la Gateway)
@@ -107,11 +116,16 @@ Un événement produit **une notification par destinataire**, avec un message ad
 | `reservation.requested` | Réservation enregistrée | Nouvelle demande de réservation | — |
 | `reservation.confirmed` | Réservation confirmée | Nouvelle réservation | — |
 | `reservation.cancelled` | Réservation annulée | Dates de nouveau disponibles | — |
+| `reservation.cancelled` avec `status=REJECTED` (refus du propriétaire) | Demande refusée, avec la raison (`rejectionReason`) | — | — |
+| `reservation.updated` | Dates modifiées | Dates de réservation modifiées | — |
+| `invoice.created` | Facture à payer | — | — |
+| `invoice.failed` | Facture non payée | Facture non payée | — |
+| `invoice.cancelled` | Facture annulée | Facture annulée | — |
 | `payment.completed` / `invoice.paid` | Paiement confirmé | Paiement encaissé | — |
 | `maintenance.created` | Signalement enregistré (`reportedBy`) | Incident déclaré | Nouvel incident à traiter |
 | `maintenance.assigned` | — | Technicien attribué | Intervention assignée |
 | `maintenance.completed` | Intervention terminée | Chambre de nouveau disponible | Intervention clôturée |
-| `colocation.joined` | Colocation rejointe | Nouveau colocataire | — |
+| `colocation.*` | Demande, arrivée, départ, séjour modifié / clôturé / annulé, activités, votes, réservation et facture du groupe : le créateur du séjour (`organizerId`), chaque participant (`memberIds`) et la personne concernée (`userId`) reçoivent leur propre message | | |
 
 Les appels API via la Gateway exigent un jeton Keycloak valide. `GET /api/notifications` ne renvoie que les notifications de l'utilisateur du jeton
 (`sub` ou `preferred_username`). `PATCH /{id}/read` et `POST /{id}/retry` renvoient **403** sur la notification

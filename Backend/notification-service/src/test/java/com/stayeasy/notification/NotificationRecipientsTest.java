@@ -65,6 +65,58 @@ class NotificationRecipientsTest {
     }
 
     @Test
+    void newDatesAndInvoiceEventsReachTheRightPeople() {
+        service.handleEvent("reservation.updated", Map.of("eventId", "evt-upd", "reservationId", 42, "roomId", 7,
+                "userId", "voyageur", "ownerId", "proprio", "checkIn", "2030-01-02", "checkOut", "2030-01-05"));
+        assertThat(repository.findByRecipientIdOrderByCreatedAtDesc("proprio").get(0).getMessage()).contains("du 02/01/2030 au 05/01/2030");
+
+        service.handleEvent("invoice.created", Map.of("eventId", "evt-inv", "reservationId", 42, "invoiceNumber", "INV-1",
+                "totalAmount", 190.4, "currency", "TND", "userId", "v2"));
+        assertThat(repository.findByRecipientIdOrderByCreatedAtDesc("v2").get(0).getMessage()).contains("INV-1 de 190.4 TND");
+
+        service.handleEvent("invoice.failed", Map.of("eventId", "evt-fail", "reservationId", 42, "invoiceNumber", "INV-1", "userId", "v3", "ownerId", "p3"));
+        assertThat(repository.findByRecipientIdOrderByCreatedAtDesc("v3").get(0).getTitle()).isEqualTo("Facture non payée");
+        service.handleEvent("invoice.cancelled", Map.of("eventId", "evt-can", "invoiceNumber", "INV-1", "userId", "v4", "ownerId", "p4"));
+        assertThat(repository.findByRecipientIdOrderByCreatedAtDesc("p4").get(0).getMessage()).isEqualTo("La facture INV-1 est annulée.");
+    }
+
+    /** Le propriétaire ne doit pas lire « annulée par le voyageur » quand c'est la facture qui est en cause. */
+    @Test
+    void aCancellationCausedByTheInvoiceSaysSo() {
+        service.handleEvent("reservation.cancelled", Map.of("eventId", "evt-c", "reservationId", 42, "roomId", 7,
+                "userId", "voyageur", "ownerId", "proprio", "status", "CANCELLED", "cancelReason", "INVOICE_CANCELLED"));
+        Notification owner = repository.findByRecipientIdOrderByCreatedAtDesc("proprio").get(0);
+        assertThat(owner.getTitle()).isEqualTo("Réservation annulée");
+        assertThat(owner.getMessage()).contains("sa facture a été annulée");
+    }
+
+    /** Séjour partagé : le créateur et chaque participant sont prévenus, une seule fois chacun. */
+    @Test
+    void aStayEventReachesTheOrganizerAndEveryMember() {
+        service.handleEvent("colocation.activity-added", Map.of("eventId", "evt-act", "title", "Week-end", "subject", "Randonnée",
+                "organizerId", "chef", "memberIds", java.util.List.of("sami", "lea")));
+        for (String id : java.util.List.of("chef", "sami", "lea")) {
+            assertThat(repository.findByRecipientIdOrderByCreatedAtDesc(id)).singleElement()
+                    .satisfies(n -> assertThat(n.getMessage()).contains("Randonnée", "Week-end"));
+        }
+    }
+
+    /** Le nouveau participant et les autres ne lisent pas la même phrase, et chacun voit sa propre part. */
+    @Test
+    void joiningAndPayingTellEachPersonTheirOwnMessage() {
+        service.handleEvent("colocation.joined", Map.of("eventId", "evt-join", "title", "Week-end", "userId", "sami", "actorName", "Sami",
+                "organizerId", "chef", "memberIds", java.util.List.of("sami", "lea")));
+        assertThat(repository.findByRecipientIdOrderByCreatedAtDesc("sami")).singleElement()
+                .satisfies(n -> assertThat(n.getMessage()).startsWith("Vous avez rejoint"));
+        assertThat(repository.findByRecipientIdOrderByCreatedAtDesc("lea").get(0).getMessage()).startsWith("Sami a rejoint");
+
+        service.handleEvent("colocation.billing-paid", Map.of("eventId", "evt-paid", "title", "Week-end", "subject", "Chambre 1",
+                "memberIds", java.util.List.of("sami", "lea"), "shares", Map.of("sami", 40.5, "lea", 41)));
+        assertThat(repository.findByRecipientIdOrderByCreatedAtDesc("sami").get(0).getMessage()).contains("40.5 TND");
+        assertThat(repository.findByRecipientIdOrderByCreatedAtDesc("lea").get(0).getMessage()).contains("41 TND");
+    }
+
+    @Test
     void reservationRequestedNotifiesClientAndOwner() {
         service.handleEvent("reservation.requested", Map.of(
                 "eventId", "evt-0", "reservationId", 42, "roomId", 7,
@@ -74,6 +126,17 @@ class NotificationRecipientsTest {
                 .isEqualTo("Réservation enregistrée");
         assertThat(repository.findByRecipientIdOrderByCreatedAtDesc("proprio").get(0).getTitle())
                 .isEqualTo("Nouvelle demande de réservation");
+    }
+
+    /** Refus du propriétaire : le voyageur reçoit la raison, et personne ne lit « annulée par le voyageur ». */
+    @Test
+    void aRefusalTellsOnlyTheGuestWithTheReason() {
+        service.handleEvent("reservation.cancelled", Map.of("eventId", "evt-refus", "reservationId", 42, "roomId", 7,
+                "userId", "voyageur", "ownerId", "proprio", "status", "REJECTED", "rejectionReason", "Travaux"));
+        Notification client = repository.findByRecipientIdOrderByCreatedAtDesc("voyageur").get(0);
+        assertThat(client.getTitle()).isEqualTo("Demande de réservation refusée");
+        assertThat(client.getMessage()).contains("Travaux");
+        assertThat(repository.findByRecipientIdOrderByCreatedAtDesc("proprio")).isEmpty();
     }
 
     @Test

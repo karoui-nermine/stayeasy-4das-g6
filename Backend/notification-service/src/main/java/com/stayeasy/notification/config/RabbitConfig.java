@@ -71,6 +71,26 @@ public class RabbitConfig {
     }
 
     @Bean
+    public Binding bindingReservationUpdated() {
+        return BindingBuilder.bind(queue()).to(exchange()).with("reservation.updated");
+    }
+
+    @Bean
+    public Binding bindingInvoiceCreated() {
+        return BindingBuilder.bind(queue()).to(exchange()).with("invoice.created");
+    }
+
+    @Bean
+    public Binding bindingInvoiceFailed() {
+        return BindingBuilder.bind(queue()).to(exchange()).with("invoice.failed");
+    }
+
+    @Bean
+    public Binding bindingInvoiceCancelled() {
+        return BindingBuilder.bind(queue()).to(exchange()).with("invoice.cancelled");
+    }
+
+    @Bean
     public Binding binding2() {
         return BindingBuilder.bind(queue()).to(exchange()).with("invoice.paid");
     }
@@ -95,9 +115,10 @@ public class RabbitConfig {
         return BindingBuilder.bind(queue()).to(exchange()).with("maintenance.assigned");
     }
 
+    /** Tout ce qui se passe dans un séjour partagé : demandes, activités, votes, clôture, annulation… */
     @Bean
     public Binding binding5() {
-        return BindingBuilder.bind(queue()).to(exchange()).with("colocation.joined");
+        return BindingBuilder.bind(queue()).to(exchange()).with("colocation.*");
     }
 
     /** Hébergement ajouté, modifié ou supprimé : le propriétaire est prévenu. */
