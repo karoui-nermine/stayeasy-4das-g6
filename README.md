@@ -2,6 +2,8 @@
 
 Microservice Spring Boot qui gère les réservations de chambres : création, consultation, modification, confirmation, annulation et suppression.
 
+Intégration des microservices : mohamedkhouni95
+
 ## Sommaire
 0. [Paiement en ligne](#paiement-en-ligne)
 1. [Informations générales](#informations-générales)
