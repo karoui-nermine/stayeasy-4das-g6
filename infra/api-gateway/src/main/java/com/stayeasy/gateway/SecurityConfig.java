@@ -62,15 +62,22 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .authorizeExchange(exchange -> exchange
                         .pathMatchers(HttpMethod.OPTIONS).permitAll()
-                        .pathMatchers("/actuator/health", "/actuator/info").permitAll()
+                        .pathMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
+                        // La documentation se lit sans jeton ; les essais, eux, demandent un jeton.
+                        .pathMatchers(HttpMethod.GET, "/*/v3/api-docs", "/v3/api-docs/**", "/swagger-ui.html",
+                                "/swagger-ui/**", "/webjars/**").permitAll()
                         .pathMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register",
                                 "/api/auth/keycloak").permitAll()
                         .pathMatchers(HttpMethod.PATCH, "/api/reservations/*/confirm")
                         .hasAnyRole("ADMIN", "PROPRIETAIRE")
+                        .pathMatchers(HttpMethod.PATCH, "/api/reservations/*/reject").hasRole("PROPRIETAIRE")
                         .pathMatchers(HttpMethod.GET, "/api/reservations", "/api/reservations/*")
                         .hasAnyRole("ADMIN", "PROPRIETAIRE")
                         .pathMatchers("/api/reservations/**")
                         .hasAnyRole("ADMIN", "VOYAGEUR_ETUDIANT", "PROPRIETAIRE")
+                        // Le technicien ne se choisit pas lui-même : c'est le propriétaire ou l'administrateur.
+                        .pathMatchers(HttpMethod.PATCH, "/api/maintenances/*/assign")
+                        .hasAnyRole("ADMIN", "PROPRIETAIRE")
                         .pathMatchers("/api/maintenances/**", "/api/interventions/**")
                         .hasAnyRole("ADMIN", "PROPRIETAIRE", "EQUIPE_TECHNIQUE")
                         .pathMatchers("/api/invoices/**", "/api/paiements", "/api/paiements/**",
@@ -91,7 +98,7 @@ public class SecurityConfig {
                                 "/api/users/*/profil-proprietaire").authenticated()
                         .pathMatchers(HttpMethod.POST, "/api/notifications/*/retry").authenticated()
                         .pathMatchers(HttpMethod.POST, "/api/notifications/**").hasRole("ADMIN")
-                        .pathMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").authenticated()
+                        .pathMatchers(HttpMethod.PUT, "/api/notifications/*").hasRole("ADMIN")
                         .anyExchange().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())))
