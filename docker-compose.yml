@@ -132,6 +132,11 @@ services:
       interval: 10s
       timeout: 3s
       retries: 10
+  # Boîte e-mail de test de la facturation (facultatif) : docker compose --profile mailhog up -d mailhog
+  mailhog:
+    image: mailhog/mailhog:latest
+    profiles: ["mailhog"]
+    ports: ["1025:1025", "8025:8025"]
   frontend:
     build: ./Frontend
     ports: ["3000:80"]
