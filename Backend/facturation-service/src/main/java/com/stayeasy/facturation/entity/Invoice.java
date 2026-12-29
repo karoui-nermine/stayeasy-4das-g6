@@ -130,6 +130,15 @@ public class Invoice {
     @OrderBy("id ASC")
     private List<InvoiceLine> lines = new ArrayList<>();
 
+    /** Publié par Spring Data à chaque enregistrement : GroupBillingService met alors à jour les parts du groupe. */
+    public record Saved(Long reservationId) {
+    }
+
+    @org.springframework.data.domain.DomainEvents
+    java.util.Collection<Object> domainEvents() {
+        return List.of(new Saved(reservationId));
+    }
+
     @PrePersist
     protected void onCreate() {
         if (createdAt == null) {

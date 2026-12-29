@@ -48,7 +48,7 @@ public class SecurityConfig {
                 .csrf(AbstractHttpConfigurer::disable) // pas de cookie : le jeton est dans l'en-tête Authorization
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
-                        .requestMatchers(antMatcher("/actuator/health/**"), antMatcher("/actuator/info"), antMatcher("/error"),
+                        .requestMatchers(antMatcher("/actuator/health/**"), antMatcher("/actuator/info"), antMatcher("/actuator/prometheus"), antMatcher("/error"),
                                 antMatcher("/swagger-ui.html"), antMatcher("/swagger-ui/**"), antMatcher("/v3/api-docs/**")).permitAll()
                         // Mollie n'a pas de jeton : le service relit lui-même le paiement chez Mollie.
                         .requestMatchers(antMatcher(HttpMethod.POST, "/api/invoices/mollie/webhook")).permitAll()

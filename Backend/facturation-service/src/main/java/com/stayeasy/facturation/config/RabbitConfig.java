@@ -52,6 +52,20 @@ public class RabbitConfig {
                 .build();
     }
 
+    /** Partage des factures de groupe, demandé par colocation-service. */
+    @Bean
+    public Queue groupQueue() {
+        return QueueBuilder.durable("facturation.group")
+                .withArgument("x-dead-letter-exchange", DLX_EXCHANGE)
+                .withArgument("x-dead-letter-routing-key", DLQ)
+                .build();
+    }
+
+    @Bean
+    public Binding bindingGroupBilling() {
+        return BindingBuilder.bind(groupQueue()).to(exchange()).with("group-billing.requested");
+    }
+
     @Bean
     public Binding bindingReservationConfirmed() {
         return BindingBuilder.bind(queue()).to(exchange()).with("reservation.confirmed");

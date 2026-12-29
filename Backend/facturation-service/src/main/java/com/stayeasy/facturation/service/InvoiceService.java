@@ -1144,6 +1144,7 @@ public class InvoiceService {
 
     private Map<String, Object> createdEvent(Invoice i) {
         Map<String, Object> payload = new HashMap<>();
+        payload.put("eventId", "invoice-" + i.getId() + "-created");
         payload.put("invoiceId", i.getId());
         payload.put("invoiceNumber", i.getInvoiceNumber());
         payload.put("reservationId", i.getReservationId());
