@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -28,20 +29,27 @@ public class GroupVoteService {
     private final GroupVoteMapper mapper;
     private final SharedStayService stays;
     private final CurrentUserService currentUser;
+    private final StayNotifier notifier;
+    private final UserNames names;
 
     public GroupVoteService(GroupVoteRepository repository, VoteBallotRepository ballots,
-                            GroupVoteMapper mapper, SharedStayService stays, CurrentUserService currentUser) {
+                            GroupVoteMapper mapper, SharedStayService stays, CurrentUserService currentUser,
+                            StayNotifier notifier, UserNames names) {
         this.repository = repository;
         this.ballots = ballots;
         this.mapper = mapper;
         this.stays = stays;
         this.currentUser = currentUser;
+        this.notifier = notifier;
+        this.names = names;
     }
 
     public List<GroupVoteResponse> findAll(Long sharedStayId) {
         if (sharedStayId == null) throw new BadRequestException("sharedStayId est obligatoire");
         stays.requireMemberOrOrganizer(stays.requireStay(sharedStayId));
-        return repository.findBySharedStayIdOrderByDeadlineAsc(sharedStayId).stream().map(mapper::toResponse).toList();
+        return repository.findBySharedStayIdOrderByDeadlineAsc(sharedStayId).stream().map(mapper::toResponse)
+                .peek(v -> ballots.findByVoteIdAndUserId(v.getId(), currentUser.id()).ifPresent(b -> v.setMyChoice(b.getOptionLabel())))
+                .toList();
     }
 
     public GroupVoteResponse findById(Long id) {
@@ -59,7 +67,9 @@ public class GroupVoteService {
         GroupVote vote = mapper.toEntity(request);
         vote.setId(null);
         vote.setStatus("OPEN");
-        return mapper.toResponse(repository.save(vote));
+        GroupVote saved = repository.save(vote);
+        notifier.group("vote-added", stay, Map.of("subject", saved.getTitle()));
+        return mapper.toResponse(saved);
     }
 
     @Transactional
@@ -72,17 +82,21 @@ public class GroupVoteService {
         stays.requirePlanningOpen(stay);
         validateVote(request, stay);
         mapper.updateEntity(vote, request);
-        return mapper.toResponse(repository.save(vote));
+        GroupVote saved = repository.save(vote);
+        notifier.group("vote-updated", stay, Map.of("subject", saved.getTitle()));
+        return mapper.toResponse(saved);
     }
 
     @Transactional
     public void setStatus(Long id, String status) {
         GroupVote vote = getEntity(id);
-        stays.requireOrganizer(stays.requireStay(vote.getSharedStayId()));
+        SharedStay stay = stays.requireStay(vote.getSharedStayId());
+        stays.requireOrganizer(stay);
         ensureOpen(vote);
         if (!"CLOSED".equals(status) && !"CANCELLED".equals(status)) throw new BadRequestException("Statut de vote invalide");
         vote.setStatus(status);
         repository.save(vote);
+        notifier.group("CLOSED".equals(status) ? "vote-closed" : "vote-cancelled", stay, Map.of("subject", vote.getTitle()));
     }
 
     @Transactional
@@ -110,7 +124,14 @@ public class GroupVoteService {
         ballot.setUserId(currentUser.id());
         ballot.setOptionLabel(normalized);
         ballot.setCastAt(LocalDateTime.now());
+        boolean firstVote = ballot.getId() == null;
         VoteBallot saved = ballots.save(ballot);
+        if (firstVote) {
+            Map<String, Object> details = new HashMap<>(Map.of("subject", vote.getTitle()));
+            String name = names.displayName(currentUser.id());
+            if (name != null) details.put("actorName", name);
+            notifier.organizer("vote-cast", stay, details);
+        }
         VoteBallotResponse response = new VoteBallotResponse();
         response.setVoteId(id); response.setOption(saved.getOptionLabel()); response.setCastAt(saved.getCastAt());
         return response;

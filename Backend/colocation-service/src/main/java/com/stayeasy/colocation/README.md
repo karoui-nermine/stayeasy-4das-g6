@@ -7,8 +7,8 @@ Le microservice Colocation est chargé de gérer les séjours partagés de la pl
 Il permet de créer des séjours, consulter les séjours disponibles, gérer les participants et permettre aux utilisateurs de rejoindre un séjour.
 
 Il communique avec les autres microservices à travers deux mécanismes :
-- **OpenFeign** pour la communication synchrone avec Accommodation.
-- **RabbitMQ** pour la communication asynchrone avec Notification.
+- **OpenFeign** pour la communication synchrone avec Accommodation et Reservation.
+- **RabbitMQ** pour la communication asynchrone avec Notification et Facturation.
 
 ## 2. Technologies utilisées
 
@@ -110,17 +110,30 @@ Publier un événement lorsqu'un utilisateur rejoint un séjour partagé afin qu
 5. RabbitMQ route le message vers `notification.queue`, que Notification consomme.
 6. Notification crée une notification in-app pour le voyageur accepté.
 
-### Exemple de message publié
+### Événements publiés
 
-```json
-{
-  "userId": "user-test-03",
-  "sharedStayId": 1,
-  "title": "Sejour test OpenFeign"
-}
-```
+Chaque message contient `eventId`, `sharedStayId`, `title`, et ses destinataires : `userId` (la personne concernée), `organizerId` (le créateur) et `memberIds` (les participants). Il est envoyé après l'enregistrement en base.
 
-L'événement est désormais publié à l'approbation, et non à la soumission de la demande. La validation de bout en bout de cette nouvelle séquence reste à refaire avec Keycloak, MySQL et RabbitMQ démarrés.
+| Événement | Quand |
+|---|---|
+| `colocation.requested`, `.request-cancelled`, `.joined`, `.rejected`, `.left` | Demande de participation, retrait, acceptation, refus, départ |
+| `colocation.updated`, `.closed`, `.cancelled` | Séjour modifié, clôturé, annulé |
+| `colocation.activity-added`, `.activity-updated`, `.activity-deleted`, `.activity-joined`, `.activity-left` | Activités et inscriptions |
+| `colocation.vote-added`, `.vote-updated`, `.vote-cast`, `.vote-closed`, `.vote-cancelled` | Votes |
+| `colocation.reservation-requested`, `.reservation-confirmed`, `.reservation-cancelled`, `.billing-paid` | Réservation et facture du groupe |
+
+## 5 bis. Réservation de groupe – OpenFeign avec Reservation
+
+`ReservationClient` appelle `reservation` avec le jeton de l'organisateur : `POST /api/reservations` (réserver une chambre aux dates du séjour), `GET /api/reservations/{id}` (statut) et `PATCH /api/reservations/{id}/cancel`. Annuler le séjour annule aussi ses réservations. Si Reservation est arrêté, la réponse est 503.
+
+## 5 ter. Facture de groupe – RabbitMQ avec Facturation
+
+1. Colocation publie `group-billing.requested` (`reservationId`, `sharedStayId`, `organizerId`, `memberIds`) à la réservation, puis à chaque arrivée ou départ.
+2. Facturation (file `facturation.group`) partage la facture en parts égales ; l'organisateur prend les centimes restants.
+3. Facturation publie `group-billing.updated` (numéro, statut, total, parts) à chaque changement de la facture.
+4. Colocation (file `colocation.queue`) enregistre le statut et les parts. Elle écoute aussi `reservation.confirmed` et `reservation.cancelled`.
+
+L'organisateur paie la facture entière ; les parts indiquent ce que chaque participant lui rembourse.
 
 ## 6. Endpoints REST
 
@@ -139,14 +152,15 @@ Les endpoints principaux du microservice Colocation comprennent :
 | GET / POST / DELETE | `/api/v1/activities/{id}/participants` | Gérer les inscriptions aux activités |
 | GET / POST / PUT / PATCH / DELETE | `/api/v1/votes` | Gérer les votes et leurs statuts |
 | PUT / GET | `/api/v1/votes/{id}/ballot`, `/api/v1/votes/{id}/results` | Voter et consulter les résultats |
-| GET / POST / PUT / DELETE | `/api/v1/feedback` | Gérer les avis |
+| GET / POST | `/api/v1/shared-stays/{id}/reservations` | Voir ou créer la réservation du groupe |
+| PATCH | `/api/v1/shared-stays/{id}/reservations/{reservationId}/cancel` | Annuler une réservation du groupe |
 | POST | `/api/v1/matching/calculate` | Calculer un score de compatibilité |
 
 Toutes les routes métier requièrent le JWT émis par Keycloak (realm `stayeasy`). Les identifiants utilisateur sont lus dans le jeton et ne sont pas acceptés dans les corps de requête.
 
 ### Rôles et autorisations
 
-- `VOYAGEUR_ETUDIANT` peut consulter les séjours, demander à rejoindre un groupe et participer aux activités, votes et avis.
+- `VOYAGEUR_ETUDIANT` peut consulter les séjours, demander à rejoindre un groupe et participer aux activités et aux votes. L’organisateur ne s’inscrit pas à ses propres activités.
 - `PROPRIETAIRE` peut consulter les séjours et créer ou gérer les séjours dont il est l’organisateur. Lorsqu’il crée un séjour, l’hébergement doit lui appartenir.
 - `EQUIPE_TECHNIQUE` n’a pas accès aux fonctions Colocation; ce rôle est destiné au service Maintenance.
 

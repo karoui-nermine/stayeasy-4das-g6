@@ -10,4 +10,5 @@ public class ActivityResponse {
     private String title;
     private LocalDateTime activityDate;
     private String location;
+    private java.util.List<ActivityParticipantResponse> participants = java.util.List.of();
 }

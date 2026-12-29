@@ -1,22 +1,22 @@
 package com.stayeasy.colocation.service;
 
 import com.stayeasy.colocation.client.AccommodationClient;
-import com.stayeasy.colocation.client.UserProfileClient;
 import com.stayeasy.colocation.dto.*;
 import com.stayeasy.colocation.entity.SharedStay;
 import com.stayeasy.colocation.entity.StayJoinRequest;
 import com.stayeasy.colocation.entity.StayMember;
+import com.stayeasy.colocation.entity.StayReservation;
 import com.stayeasy.colocation.exception.*;
 import com.stayeasy.colocation.mapper.SharedStayMapper;
+import com.stayeasy.colocation.repository.ActivityRepository;
 import com.stayeasy.colocation.repository.SharedStayRepository;
 import com.stayeasy.colocation.repository.StayJoinRequestRepository;
 import com.stayeasy.colocation.repository.StayMemberRepository;
+import com.stayeasy.colocation.repository.StayReservationRepository;
 import feign.FeignException;
 import feign.RetryableException;
 import feign.codec.DecodeException;
 import org.springframework.stereotype.Service;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -24,35 +24,44 @@ import org.springframework.data.domain.Sort;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 @Service
 public class SharedStayService {
-    @Autowired(required = false)
-    private UserProfileClient userProfileClient;
-    @Value("${INTERNAL_API_TOKEN:stayeasy-internal-development-token-change-me}")
-    private String internalApiToken;
     private final SharedStayRepository stays;
     private final StayMemberRepository members;
     private final StayJoinRequestRepository joinRequests;
     private final SharedStayMapper mapper;
     private final AccommodationClient accommodationClient;
-    private final EventPublisher events;
+    private final StayNotifier notifier;
     private final CurrentUserService currentUser;
+    private final UserNames names;
+    private final ActivityRepository activities;
+    private final StayReservationRepository reservations;
+    private final ReservationGateway reservationGateway;
+    private final GroupBilling billing;
 
     public SharedStayService(SharedStayRepository stays, StayMemberRepository members,
                              StayJoinRequestRepository joinRequests, SharedStayMapper mapper,
-                             AccommodationClient accommodationClient, EventPublisher events,
-                             CurrentUserService currentUser) {
+                             AccommodationClient accommodationClient, StayNotifier notifier,
+                             CurrentUserService currentUser, UserNames names, ActivityRepository activities,
+                             StayReservationRepository reservations, ReservationGateway reservationGateway,
+                             GroupBilling billing) {
         this.stays = stays;
         this.members = members;
         this.joinRequests = joinRequests;
         this.mapper = mapper;
         this.accommodationClient = accommodationClient;
-        this.events = events;
+        this.notifier = notifier;
         this.currentUser = currentUser;
+        this.names = names;
+        this.activities = activities;
+        this.reservations = reservations;
+        this.reservationGateway = reservationGateway;
+        this.billing = billing;
     }
 
     public SharedStayPageResponse findAll(String experienceType, LocalDate dateFrom, LocalDate dateTo, int page, int size) {
@@ -167,6 +176,7 @@ public class SharedStayService {
         if (request.getMaxParticipants() < stay.getCurrentParticipants()) {
             throw new ConflictException("La capacité ne peut pas être inférieure au nombre de participants déjà acceptés");
         }
+        checkDatesCanChange(stay, request);
         stay.setTitle(request.getTitle().trim());
         stay.setDescription(request.getDescription());
         stay.setStartDate(request.getStartDate());
@@ -175,7 +185,9 @@ public class SharedStayService {
         stay.setExperienceType(request.getExperienceType().trim().toUpperCase());
         stay.setAccommodationId(request.getAccommodationId());
         if (stay.getCurrentParticipants() >= stay.getMaxParticipants()) stay.setStatus("FULL");
-        return mapper.toResponse(stays.save(stay));
+        SharedStay saved = stays.save(stay);
+        notifier.group("updated", saved, Map.of());
+        return mapper.toResponse(saved);
     }
 
     @Transactional
@@ -188,8 +200,20 @@ public class SharedStayService {
         if ("COMPLETED".equals(stay.getStatus()) || "CANCELLED".equals(stay.getStatus())) {
             throw new ConflictException("Ce séjour est déjà terminé");
         }
+        if (status.equals(stay.getStatus())) throw new ConflictException("Ce séjour est déjà clôturé");
+        // Ceux qui attendent une réponse sont prévenus aussi : leur demande ne peut plus être acceptée.
+        List<String> recipients = new ArrayList<>(notifier.participants(stay));
+        joinRequests.findBySharedStayIdAndStatusOrderByRequestedAtAsc(id, "PENDING").forEach(r -> recipients.add(r.getUserId()));
+        if ("CANCELLED".equals(status)) {
+            for (StayReservation reservation : activeReservations(stay)) {
+                reservation.setStatus(reservationGateway.cancel(reservation.getReservationId()).getStatus());
+                reservations.save(reservation);
+            }
+        }
         stay.setStatus(status);
-        return mapper.toResponse(stays.save(stay));
+        SharedStay saved = stays.save(stay);
+        notifier.send("CANCELLED".equals(status) ? "cancelled" : "closed", saved, true, recipients, Map.of());
+        return mapper.toResponse(saved);
     }
 
     @Transactional
@@ -207,12 +231,14 @@ public class SharedStayService {
             StayJoinRequest request = existing.get();
             if (!"CANCELLED".equals(request.getStatus())) throw new ConflictException("Une demande existe déjà pour ce séjour");
             request.setStatus("PENDING"); request.setRequestedAt(LocalDateTime.now()); request.setDecidedAt(null);
+            notifier.organizer("requested", stay, about(userId, true));
             return toJoinResponse(joinRequests.save(request));
         }
         StayJoinRequest request = new StayJoinRequest();
         request.setSharedStayId(id);
         request.setUserId(userId);
         request.setStatus("PENDING");
+        notifier.organizer("requested", stay, about(userId, true));
         return toJoinResponse(joinRequests.save(request));
     }
 
@@ -232,13 +258,14 @@ public class SharedStayService {
         currentUser.requireAnyRole("VOYAGEUR_ETUDIANT");
         StayJoinRequest initial = joinRequests.findById(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Demande d'adhésion introuvable : " + requestId));
-        getEntityForUpdate(initial.getSharedStayId());
+        SharedStay stay = getEntityForUpdate(initial.getSharedStayId());
         StayJoinRequest request = joinRequests.findByIdForUpdate(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Demande d'adhésion introuvable : " + requestId));
         if (!request.getUserId().equals(currentUser.id())) throw new ForbiddenException("Seul le demandeur peut annuler sa demande");
         if (!"PENDING".equals(request.getStatus())) throw new ConflictException("Seule une demande en attente peut être annulée");
         request.setStatus("CANCELLED"); request.setDecidedAt(LocalDateTime.now());
         joinRequests.save(request);
+        notifier.organizer("request-cancelled", stay, about(request.getUserId(), false));
     }
 
     @Transactional
@@ -268,11 +295,10 @@ public class SharedStayService {
             stay.setCurrentParticipants(count + 1);
             if (stay.getCurrentParticipants() >= stay.getMaxParticipants()) stay.setStatus("FULL");
             stays.save(stay);
-            Map<String, Object> event = new HashMap<>();
-            event.put("userId", request.getUserId());
-            event.put("sharedStayId", stay.getId());
-            event.put("title", stay.getTitle());
-            events.publish("colocation.joined", event);
+            notifier.group("joined", stay, about(request.getUserId(), true));
+            billing.requestAll(stay);
+        } else {
+            notifier.person("rejected", stay, request.getUserId());
         }
         return toJoinResponse(joinRequests.save(request));
     }
@@ -293,6 +319,10 @@ public class SharedStayService {
             stay.setStatus("OPEN");
         }
         stays.save(stay);
+        // Peut redemander à venir plus tard : sa demande acceptée ne le bloque plus.
+        joinRequests.findBySharedStayIdAndUserId(id, userId).ifPresent(r -> { r.setStatus("CANCELLED"); joinRequests.save(r); });
+        notifier.group("left", stay, about(userId, false));
+        billing.requestAll(stay);
     }
 
     public MatchResponse match(MatchRequest request) {
@@ -338,6 +368,7 @@ public class SharedStayService {
     }
 
     public SharedStay requireStay(Long id) { return getEntity(id); }
+    public SharedStay requireStayForUpdate(Long id) { return getEntityForUpdate(id); }
     public String requireMembershipStatus(Long stayId, String userId) {
         return members.findBySharedStayIdAndUserId(stayId, userId)
                 .map(StayMember::getMembershipStatus)
@@ -354,8 +385,9 @@ public class SharedStayService {
             throw new ForbiddenException("Rejoignez ce séjour pour accéder à ses détails privés");
         }
     }
+    /** « Clôturé » ferme seulement les inscriptions : le groupe continue ses votes et ses activités. */
     public void requirePlanningOpen(SharedStay stay) {
-        if (!List.of("OPEN", "FULL").contains(stay.getStatus()) ||
+        if (!List.of("OPEN", "FULL", "CLOSED").contains(stay.getStatus()) ||
                 (stay.getEndDate() != null && stay.getEndDate().isBefore(LocalDate.now()))) {
             throw new ConflictException("Le séjour n'est plus actif pour cette action");
         }
@@ -392,6 +424,19 @@ public class SharedStayService {
         if (request.getExperienceType() == null || request.getExperienceType().isBlank()) throw new BadRequestException("Le type d'expérience est obligatoire");
         if (request.getAccommodationId() == null) throw new BadRequestException("L'hébergement est obligatoire");
     }
+    /** Une chambre réservée ou une activité prévue garderait les anciennes dates : on le dit au lieu de les perdre. */
+    private void checkDatesCanChange(SharedStay stay, SharedStayRequest request) {
+        boolean sameDates = stay.getStartDate().equals(request.getStartDate()) && stay.getEndDate().equals(request.getEndDate());
+        if (sameDates && stay.getAccommodationId().equals(request.getAccommodationId())) return;
+        if (!activeReservations(stay).isEmpty()) {
+            throw new ConflictException("Une chambre est réservée pour ce groupe : annulez sa réservation avant de changer les dates ou l'hébergement");
+        }
+        activities.findBySharedStayIdOrderByActivityDateAsc(stay.getId()).stream()
+                .filter(a -> a.getActivityDate().toLocalDate().isBefore(request.getStartDate()) || a.getActivityDate().toLocalDate().isAfter(request.getEndDate()))
+                .findFirst().ifPresent(a -> {
+                    throw new ConflictException("L'activité « " + a.getTitle() + " » serait en dehors du séjour : changez d'abord sa date");
+                });
+    }
     private void validateAccommodationForStay(AccommodationDto accommodation, SharedStayRequest request, String actorId) {
         if (accommodation == null || accommodation.getId() == null || !accommodation.getId().equals(request.getAccommodationId())) {
             throw new BadGatewayException("Accommodation a retourné un hébergement invalide");
@@ -414,29 +459,31 @@ public class SharedStayService {
         return response;
     }
     private StayMemberResponse addProfileName(StayMemberResponse response) {
-        UserProfileDto profile = findUserProfile(response.getUserId());
+        UserProfileDto profile = names.find(response.getUserId());
         if (profile != null) {
             response.setFirstName(profile.getPrenom()); response.setLastName(profile.getNom());
-            response.setDisplayName(displayName(profile.getPrenom(), profile.getNom(), response.getUserId()));
+            response.setDisplayName(names.displayName(profile));
         }
         return response;
     }
     private JoinRequestResponse addProfileName(JoinRequestResponse response) {
-        UserProfileDto profile = findUserProfile(response.getUserId());
+        UserProfileDto profile = names.find(response.getUserId());
         if (profile != null) {
             response.setFirstName(profile.getPrenom()); response.setLastName(profile.getNom());
-            response.setDisplayName(displayName(profile.getPrenom(), profile.getNom(), response.getUserId()));
+            response.setDisplayName(names.displayName(profile));
         }
         return response;
     }
-    private UserProfileDto findUserProfile(String userId) {
-        if (userProfileClient == null || userId == null || userId.isBlank()) return null;
-        try { return userProfileClient.getUser(userId, internalApiToken); }
-        catch (Exception ignored) { return null; }
+    /** La personne concernée par l'événement, avec son nom s'il est connu. */
+    private Map<String, Object> about(String userId, boolean notifyThem) {
+        Map<String, Object> details = new HashMap<>();
+        if (notifyThem) details.put("userId", userId);
+        String name = names.displayName(userId);
+        if (name != null) details.put("actorName", name);
+        return details;
     }
-    private String displayName(String firstName, String lastName, String fallback) {
-        String name = ((firstName == null ? "" : firstName.trim()) + " " + (lastName == null ? "" : lastName.trim())).trim();
-        return name.isBlank() ? fallback : name;
+    private List<StayReservation> activeReservations(SharedStay stay) {
+        return reservations.findBySharedStayIdOrderByIdDesc(stay.getId()).stream().filter(StayReservation::isActive).toList();
     }
     private AccommodationDto fetchAccommodation(Long id) {
         try { return accommodationClient.get(id); }

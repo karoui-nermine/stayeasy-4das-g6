@@ -6,7 +6,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 
-@FeignClient(name = "user-profile", url = "${USER_SERVICE_URL:http://localhost:8087}")
+/** User est trouvé par son nom dans Eureka, sans adresse fixe. */
+@FeignClient(name = "user")
 public interface UserProfileClient {
     @GetMapping("/api/users/{id}")
     UserProfileDto getUser(@PathVariable("id") String id,

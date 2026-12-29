@@ -25,9 +25,11 @@ class ActivityServiceTest {
     @Mock ActivityParticipantRepository participants;
     @Mock SharedStayService stays;
     @Mock CurrentUserService currentUser;
+    @Mock StayNotifier notifier;
+    @Mock UserNames names;
     private ActivityService service;
 
-    @BeforeEach void setUp() { service = new ActivityService(activities, participants, new ActivityMapper(), stays, currentUser); }
+    @BeforeEach void setUp() { service = new ActivityService(activities, participants, new ActivityMapper(), stays, currentUser, notifier, names); }
 
     @Test void registerUsesCurrentUserAndReturnsRegistration() {
         Activity activity = new Activity(); activity.setId(7L); activity.setSharedStayId(3L); activity.setTitle("Hike");
@@ -43,6 +45,17 @@ class ActivityServiceTest {
 
         assertEquals(7L, response.getActivityId());
         assertEquals("traveler-2", response.getUserId());
+    }
+
+    @Test void organizerCannotRegisterToTheirOwnActivity() {
+        Activity activity = new Activity(); activity.setId(7L); activity.setSharedStayId(3L); activity.setActivityDate(LocalDateTime.now().plusDays(2));
+        SharedStay stay = stay(); stay.setCreatorId("organizer-1");
+        when(activities.findById(7L)).thenReturn(Optional.of(activity));
+        when(stays.requireStay(3L)).thenReturn(stay);
+        when(currentUser.id()).thenReturn("organizer-1");
+
+        assertThrows(com.stayeasy.colocation.exception.ForbiddenException.class, () -> service.register(7L));
+        verify(participants, never()).save(any());
     }
 
     @Test void createRejectsActivityOutsideStayDates() {

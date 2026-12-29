@@ -26,9 +26,11 @@ class GroupVoteServiceTest {
     @Mock VoteBallotRepository ballots;
     @Mock SharedStayService stays;
     @Mock CurrentUserService currentUser;
+    @Mock StayNotifier notifier;
+    @Mock UserNames names;
     private GroupVoteService service;
 
-    @BeforeEach void setUp() { service = new GroupVoteService(votes, ballots, new GroupVoteMapper(), stays, currentUser); }
+    @BeforeEach void setUp() { service = new GroupVoteService(votes, ballots, new GroupVoteMapper(), stays, currentUser, notifier, names); }
 
     @Test void createKeepsOptionsAsSeparateChoicesAndForcesOpenStatus() {
         GroupVoteRequest request = request();
@@ -45,7 +47,7 @@ class GroupVoteServiceTest {
 
     @Test void castStoresAuthenticatedVoterAndAllowsOnlyListedOption() {
         GroupVote vote = new GroupVote();
-        vote.setId(8L); vote.setSharedStayId(3L); vote.setStatus("OPEN");
+        vote.setId(8L); vote.setTitle("Dinner"); vote.setSharedStayId(3L); vote.setStatus("OPEN");
         vote.setDeadline(LocalDateTime.now().plusHours(1)); vote.setOptions("Picnic\nRandonnée");
         when(votes.findById(8L)).thenReturn(Optional.of(vote));
         when(stays.requireStay(3L)).thenReturn(stay());

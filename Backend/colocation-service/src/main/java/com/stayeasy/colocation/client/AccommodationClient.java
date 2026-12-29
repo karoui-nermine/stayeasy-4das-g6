@@ -10,4 +10,7 @@ public interface AccommodationClient {
 
     @GetMapping("/api/accommodations/{id}")
     AccommodationDto get(@PathVariable("id") Long id);
+
+    @GetMapping("/api/rooms/{id}")
+    com.stayeasy.colocation.dto.RoomDto getRoom(@PathVariable("id") Long id);
 }

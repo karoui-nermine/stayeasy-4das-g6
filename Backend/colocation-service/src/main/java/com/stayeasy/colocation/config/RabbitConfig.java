@@ -10,6 +10,8 @@ import org.springframework.context.annotation.Configuration;
 public class RabbitConfig {
 
     public static final String EXCHANGE = "stayeasy.events";
+    public static final String QUEUE = "colocation.queue";
+    public static final String BILLING_UPDATED = "group-billing.updated";
 
     @Bean
     public TopicExchange exchange() {
@@ -19,5 +21,19 @@ public class RabbitConfig {
     @Bean
     public MessageConverter messageConverter() {
         return new Jackson2JsonMessageConverter();
+    }
+
+    /** Statut des réservations de groupe et factures partagées entre les participants. */
+    @Bean
+    public Queue queue() {
+        return new Queue(QUEUE, true);
+    }
+
+    @Bean
+    public Declarables bindings() {
+        return new Declarables(
+                BindingBuilder.bind(queue()).to(exchange()).with("reservation.confirmed"),
+                BindingBuilder.bind(queue()).to(exchange()).with("reservation.cancelled"),
+                BindingBuilder.bind(queue()).to(exchange()).with(BILLING_UPDATED));
     }
 }
