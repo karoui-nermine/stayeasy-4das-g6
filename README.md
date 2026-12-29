@@ -16,6 +16,22 @@ Sous Windows, on peut aussi double-cliquer sur `infra/demarrer-docker.cmd`.
 Les réglages facultatifs (clé de test Mollie, e-mail, ports) sont expliqués dans `.env.example`, à copier sous le nom `.env`.
 Plus de détails : [infra/DOCKER.md](infra/DOCKER.md).
 
+## Paiement en ligne
+À faire à la racine du projet, dans PowerShell, après chaque `git pull` :
+```powershell
+docker compose up -d --build
+```
+Sans `--build`, Docker garde l'ancienne version du site et des services.
+
+- **Sans clé Mollie (rien à configurer)** : le bouton « Payer » ouvre une page « Paiement simulé ». Payer ou annuler fonctionne, aucun argent n'est débité.
+- **Avec la vraie page de test Mollie** : les clés ne sont jamais sur GitHub, chacun met la sienne.
+  1. Créer un compte sur https://www.mollie.com et copier sa clé de test (elle commence par `test_`).
+  2. Si le fichier `.env` n'existe pas : `Copy-Item .env.example .env`
+  3. Dans `.env`, remplir `MOLLIE_API_KEY=` et laisser `PAYMENT_MOCK=` vide. Dans un ancien `.env`, effacer la valeur `true`.
+  4. Relancer la commande ci-dessus. Sur la page Mollie, choisir « Paid » puis revenir au site.
+
+Ne jamais enregistrer `.env` dans Git. Pour voir le mode utilisé : `docker compose logs facturation-service | Select-String "Paiement en ligne"`
+
 ## Adresses
 
 | Quoi | Adresse |

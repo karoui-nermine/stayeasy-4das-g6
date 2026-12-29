@@ -2,18 +2,19 @@ package com.stayeasy.facturation.controller;
 
 import com.stayeasy.facturation.dto.InvoiceResponse;
 import com.stayeasy.facturation.payment.MockPaymentGateway;
+import com.stayeasy.facturation.payment.PaymentMode;
 import com.stayeasy.facturation.service.InvoiceService;
 import io.swagger.v3.oas.annotations.Operation;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Page de paiement de démonstration : n'existe pas quand le vrai Mollie est activé (app.payment.mock=false). */
+/** Page de paiement de démonstration : n'existe pas quand le vrai Mollie est activé (voir PaymentMode). */
 @RestController
 @RequestMapping("/api/invoices/mollie/demo")
-@ConditionalOnProperty(name = "app.payment.mock", havingValue = "true", matchIfMissing = true)
+@Conditional(PaymentMode.Simulated.class)
 public class DemoCheckoutController {
 
     private final MockPaymentGateway gateway;

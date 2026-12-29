@@ -2,8 +2,10 @@ package com.stayeasy.facturation.payment;
 
 import com.stayeasy.facturation.exception.ResourceNotFoundException;
 import com.stayeasy.facturation.exception.ServiceUnavailableException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -21,9 +23,14 @@ import java.util.Map;
 
 /** Client HTTP Mollie v2 (MODE TEST uniquement) basé sur RestClient. */
 @Component
-@ConditionalOnProperty(name = "app.payment.mock", havingValue = "false")
+@Conditional(PaymentMode.Mollie.class)
 public class MollieClient implements PaymentGateway {
 
+    static final String NOT_CONFIGURED = "Paiement en ligne non configuré : dans le fichier .env, mettez MOLLIE_API_KEY=test_... "
+            + "(votre clé de test Mollie), ou PAYMENT_MOCK=true pour un paiement simulé, puis relancez docker compose up -d";
+
+    private static final Logger log = LoggerFactory.getLogger(MollieClient.class);
+    private final boolean configured;
     private final RestClient restClient;
     private final String redirectUrl;
     private final String webhookUrl;
@@ -35,9 +42,10 @@ public class MollieClient implements PaymentGateway {
         if (apiKey != null && apiKey.startsWith("live_")) {
             throw new IllegalStateException("REFUSÉ : MOLLIE_API_KEY commence par 'live_'. Seul le mode TEST ('test_') est autorisé.");
         }
-        if (apiKey == null || apiKey.isBlank() || !apiKey.startsWith("test_")) {
-            throw new IllegalStateException("MOLLIE_API_KEY manquante ou invalide : elle doit commencer par 'test_'.");
-        }
+        // Sans clé, le service démarre quand même : seul le bouton Payer répond avec une explication.
+        this.configured = apiKey != null && apiKey.startsWith("test_");
+        if (configured) log.info("Paiement en ligne : page de test Mollie");
+        else log.warn(NOT_CONFIGURED);
         SimpleClientHttpRequestFactory rf = new SimpleClientHttpRequestFactory();
         rf.setConnectTimeout((int) Duration.ofSeconds(5).toMillis());
         rf.setReadTimeout((int) Duration.ofSeconds(10).toMillis());
@@ -55,6 +63,7 @@ public class MollieClient implements PaymentGateway {
     @Override
     @SuppressWarnings("unchecked")
     public CreatePaymentResult createPayment(String invoiceNumber, BigDecimal amount, String currency, String description) {
+        if (!configured) throw new ServiceUnavailableException(NOT_CONFIGURED);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("amount", Map.of(
                 "currency", currency,
@@ -73,7 +82,9 @@ public class MollieClient implements PaymentGateway {
                     .body(body)
                     .retrieve()
                     .onStatus(HttpStatusCode::isError, (req, res) -> {
-                        throw new ServiceUnavailableException("Erreur Mollie (" + res.getStatusCode().value() + ") lors de la création du paiement");
+                        throw new ServiceUnavailableException(res.getStatusCode().value() == 401
+                                ? "Clé Mollie refusée : vérifiez MOLLIE_API_KEY dans le fichier .env"
+                                : "Erreur Mollie (" + res.getStatusCode().value() + ") lors de la création du paiement");
                     })
                     .body(Map.class);
 
@@ -97,6 +108,11 @@ public class MollieClient implements PaymentGateway {
     @Override
     @SuppressWarnings("unchecked")
     public PaymentDetails getPayment(String paymentId) {
+        // Paiement commencé en mode simulé, avant l'ajout de la clé : inconnu de Mollie, un nouveau peut être créé
+        if (paymentId.startsWith(MockPaymentGateway.ID_PREFIX)) {
+            return new PaymentDetails(paymentId, "expired", null, null, null);
+        }
+        if (!configured) throw new ServiceUnavailableException(NOT_CONFIGURED);
         try {
             Map<String, Object> resp = restClient.get()
                     .uri("/payments/{id}", paymentId)
@@ -135,6 +151,7 @@ public class MollieClient implements PaymentGateway {
 
     @Override
     public boolean cancelPayment(String paymentId) {
+        if (!configured) throw new ServiceUnavailableException(NOT_CONFIGURED);
         try {
             restClient.delete().uri("/payments/{id}", paymentId).retrieve().toBodilessEntity();
             return true;
